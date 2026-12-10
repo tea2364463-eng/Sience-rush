@@ -101,3 +101,54 @@ active='teacher@school.example';
 assert.equal(run('getDashboard({days:0,assignmentId:"lesson123"}).students.find(s=>s.email==="student@school.example").attempted'),1);
 assert.equal(run('getDashboard({days:0,assignmentId:"__free__"}).students.find(s=>s.email==="student@school.example").attempted'),3);
 console.log('PASS: classroom result tags and dashboard filtering');
+
+// Correctness is tied to the saved choice ID, not to its displayed A/B/C/D position.
+const multiple={answer:'雲',aliases:[],choices:[{id:'C1',text:'雨',correct:false},{id:'C2',text:'',correct:true},{id:'C3',text:'雪',correct:false},{id:'C4',text:'霧',correct:false}]};
+for(const id of ['C1','C2','C3','C4','B','雲','']){
+  assert.equal(core.matches(multiple,id),run('matches_('+JSON.stringify(multiple)+','+JSON.stringify(id)+')'));
+}
+assert.equal(core.matches(multiple,'C2'),true);
+assert.equal(core.matches(multiple,'B'),false);
+for(const count of [2,3,4]){
+  const list=multiple.choices.slice(0,count),first=core.choiceOrder(list,[],()=>.3);
+  const second=core.choiceOrder(list,first.map(c=>c.id),()=>.3);
+  assert.notEqual(first.map(c=>c.id).join(),second.map(c=>c.id).join());
+  assert.equal(first.map(c=>c.id).sort().join(),second.map(c=>c.id).sort().join());
+}
+active='student@school.example';
+questions.push(['Qchoice',1,2,'気象',1,'どの図？','正解の画像','','解説',true]);
+values.QuestionChoices=multiple.choices.map(c=>['Qchoice',1,c.id,c.text,c.correct]);
+const choiceBatch={...batch,id:'choice-result',events:[{...batch.events[0],id:'Qchoice',answer:'C2'}]};
+assert.equal(run('saveBatch('+JSON.stringify(choiceBatch)+')').saved,true);
+assert.throws(()=>run('saveBatch('+JSON.stringify({...choiceBatch,id:'choice-wrong',events:[{...choiceBatch.events[0],answer:'C1'}]})+')'),/一致しません/);
+console.log('PASS: stable choice IDs, non-repeating shuffle, client/server match and choice results');
+
+// BGM uses independent user opt-in, accelerates with remaining time and stops cleanly.
+const html=read('Index.html'),bgmStart=html.indexOf('let audio,bgmTimer'),bgmEnd=html.indexOf('function tone(',bgmStart);
+let clock=0,serial=0,notes=[],timers=new Map(),stops=0;
+const audioMock={state:'running',currentTime:0,destination:{},createOscillator(){return {frequency:{},connect(){},disconnect(){},start(){notes.push(this.frequency.value);},stop(){stops++;}};},createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}};
+const toggles={bgm:{checked:true},sound:{checked:false}};
+const bgmGame={mode:'normal',phase:'active',duration:30,deadline:30000},bgmState={screen:'game',game:bgmGame};
+const bgm=new Function('$','window','state','Core','performance','document','setTimeout','clearTimeout',html.slice(bgmStart,bgmEnd)+';return {unlockAudio,startBgm,stopBgm};')(k=>toggles[k],{AudioContext:function(){return audioMock;}},bgmState,core,{now:()=>clock},{hidden:false},(fn,ms)=>{timers.set(++serial,{fn,ms});return serial;},id=>timers.delete(id));
+function pulse(t){clock=t;const next=[...timers.values()][0];timers.clear();next.fn();return [...timers.values()][0]?.ms;}
+bgm.unlockAudio();bgm.startBgm();assert.equal([...timers.values()][0].ms,440);
+assert.equal(pulse(16000),310);assert.equal(pulse(26000),180);assert.ok(notes.length>=5);
+bgm.stopBgm();assert.equal(timers.size,0);assert.ok(stops>0);
+bgmGame.mode='practice';bgm.startBgm();assert.equal(timers.size,0);
+bgmGame.mode='normal';toggles.bgm.checked=false;bgm.startBgm();assert.equal(timers.size,0);
+toggles.bgm.checked=true;bgmGame.phase='feedback';bgm.startBgm();assert.equal(timers.size,0);
+console.log('PASS: optional BGM, 3-stage tempo, practice silence and feedback stop');
+
+// Frontend choice rendering and stable click handling with a minimal DOM.
+function element(){const cls=new Set();return {children:[],dataset:{},classList:{add:x=>cls.add(x),contains:x=>cls.has(x),toggle:(x,on)=>on?cls.add(x):cls.delete(x)},append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},disabled:false,hidden:false};}
+const ids=Object.fromEntries(['choices','answer','submit','combo','feedback'].map(k=>[k,element()])),arena=element();
+const choiceGame={question:{...multiple,id:'q',revision:1},phase:'active',deadline:1000,wrong:0,combo:4};
+const choiceState={game:choiceGame},choiceSettled=[],choiceNodes=new Map([['q#choice#C2:1','data:image/png;base64,test']]);
+const cut=html.slice(html.indexOf('const choiceHistory='),html.indexOf('function nextQuestion(){'));
+const choiceUI=new Function('$','document','Core','state','performance','settle','tone','imageKey','choiceImageKey','imageCache',cut+';return {renderChoices,revealChoices};')(k=>ids[k],{querySelector:()=>arena,createElement:element},core,choiceState,{now:()=>100},(...args)=>choiceSettled.push(args),()=>{},q=>q.id+':'+q.revision,(q,c)=>q.id+'#choice#'+c.id+':'+q.revision,choiceNodes);
+choiceUI.renderChoices(choiceGame);assert.equal(ids.answer.hidden,true);assert.equal(ids.choices.children.length,4);
+const wrong=ids.choices.children.find(b=>b.dataset.choiceId==='C1');wrong.onclick();wrong.onclick();assert.equal(choiceGame.wrong,1);assert.equal(choiceGame.combo,0);assert.equal(wrong.disabled,true);
+const right=ids.choices.children.find(b=>b.dataset.choiceId==='C2');assert.equal(right.children[1].children[0].src,'data:image/png;base64,test');right.onclick();assert.deepEqual(choiceSettled,[['correct','C2']]);
+choiceUI.revealChoices(choiceGame);assert.equal(right.classList.contains('correct-choice'),true);assert.ok(ids.choices.children.every(b=>b.disabled));
+choiceGame.question={id:'text',revision:1,answer:'露点',aliases:[]};choiceUI.renderChoices(choiceGame);assert.equal(ids.answer.hidden,false);assert.equal(ids.choices.hidden,true);
+console.log('PASS: choice rendering, image option, retry, correct answer reveal, text mode');
