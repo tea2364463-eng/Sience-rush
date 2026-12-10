@@ -261,7 +261,7 @@ function saveBatch(batch){
   const db=db_(),user=identity_(db,false);
   if(user.teacher)return {saved:false,practice:true};
   const id=plain_(batch.id,100,true),session=plain_(batch.sessionId,100,true);
-  if(!/^[a-zA-Z0-9-]+$/.test(id)||!/^[a-zA-Z0-9-]+$/.test(session)||!['normal','endless','review'].includes(batch.mode))throw Error('不正な記録形式です。');
+  if(!/^[a-zA-Z0-9-]+$/.test(id)||!/^[a-zA-Z0-9-]+$/.test(session)||!['normal','endless','review','practice','dungeon'].includes(batch.mode))throw Error('不正な記録形式です。');
   if(!Array.isArray(batch.events)||!batch.events.length||batch.events.length>20)throw Error('記録件数が不正です。');
   const map=new Map(questions_(db).map(q=>[q.id+':'+q.revision,q]));
   const events=batch.events.map(e=>{
@@ -272,7 +272,14 @@ function saveBatch(batch){
     if(e.status==='correct'&&!correct)throw Error('解答が問題データと一致しません。');
     const wrong=Number(e.wrong),ms=Number(e.ms);
     if(!Number.isInteger(wrong)||wrong<0||wrong>1000||!Number.isFinite(ms)||ms<0||ms>180000)throw Error('記録値が不正です。');
-    return {id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status};
+    const result={id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status};
+    if(e.duration!==undefined){
+      const seconds=Number(e.duration),combo=Number(e.combo),boss=Number(e.bossDefeated??0);
+      if(!Number.isInteger(seconds)||(batch.mode==='practice'?seconds!==0:seconds<3||seconds>120)||!Number.isInteger(combo)||combo<0||combo>1000000||(!correct||wrong>0)&&combo!==0||!Number.isInteger(boss)||boss<0||boss>3||(boss>0&&(batch.mode!=='dungeon'||!correct)))throw Error('スコア記録が不正です。');
+      const base=scoreEvent_(correct,wrong,combo,ms,seconds),bonus=[0,300,600,1000][boss];
+      Object.assign(result,{score:base+bonus,combo,bossDefeated:boss,clear:correct&&batch.mode==='normal'&&e.clear===true});
+    }
+    return result;
   });
   const json=JSON.stringify(events);if(json.length>45000)throw Error('記録が長すぎます。');
   return withLock_(()=>{
@@ -281,6 +288,33 @@ function saveBatch(batch){
     if(!found)s.appendRow([cell_(key),new Date(),cell_(user.email),batch.mode,session,json]);
     return {saved:true};
   });
+}
+function scoreEvent_(correct,wrong,combo,ms,seconds){
+  const speed=seconds>0?Math.max(0,Math.min(1,1-ms/(seconds*1000))):0;
+  return correct&&seconds>0?100+(wrong===0?50:0)+Math.floor(150*speed)+25*Math.min(12,Math.max(0,combo-1)):0;
+}
+// Optional cross-device sync. No result-log scan on ordinary startup or during a game.
+function getMyProgress(){
+  const db=db_(),user=identity_(db,false);
+  const profile={score:0,combo:0,endless:0,bosses:0,normalClear:false,first:false};
+  if(user.teacher)return profile;
+  const sessions=new Map();
+  rows_(db,'Results').forEach(r=>{
+    if(String(r[2])!==user.email||r[3]==='practice')return;
+    const key=String(r[4]);if(!sessions.has(key))sessions.set(key,{score:0,combo:0,correct:0,bosses:0,streak:0,mode:r[3]});
+    const s=sessions.get(key);let events;try{events=JSON.parse(r[5]);}catch(e){return;}if(!Array.isArray(events))return;
+    events.forEach(e=>{
+      s.score+=Number(e.score)||0;s.correct+=e.correct?1:0;
+      s.streak=e.first?s.streak+1:0;s.combo=Math.max(s.combo,s.streak,Number(e.combo)||0);
+      s.bosses=Math.max(s.bosses,Number(e.bossDefeated)||0);
+      profile.first=profile.first||!!e.correct;profile.normalClear=profile.normalClear||!!e.clear;
+    });
+  });
+  for(const s of sessions.values()){
+    profile.score=Math.max(profile.score,s.score);profile.combo=Math.max(profile.combo,s.combo);profile.bosses=Math.max(profile.bosses,s.bosses);
+    if(s.mode==='endless')profile.endless=Math.max(profile.endless,s.correct);
+  }
+  return profile;
 }
 function getDashboard(filter){
   const db=db_();identity_(db,true);
@@ -292,7 +326,7 @@ function getDashboard(filter){
   const threshold=days?Date.now()-days*86400000:0;
   const blank=()=>({attempted:0,correct:0,first:0,wrong:0,ms:0});
   const add=(a,e)=>{a.attempted++;a.correct+=e.correct?1:0;a.first+=e.first?1:0;a.wrong+=Number(e.wrong)||0;a.ms+=Number(e.ms)||0;};
-  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map()});}return students.get(email);};
+  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map(),score:0,bosses:0});}return students.get(email);};
   roster.forEach((r,email)=>{if(!className||r.className===className)getStudent(email);});
   rows_(db,'Results').forEach(r=>{
     const date=new Date(r[1]);if(!Number.isFinite(date.getTime())||date.getTime()<threshold)return;
@@ -301,7 +335,7 @@ function getDashboard(filter){
     const day=Utilities.formatDate(date,'Asia/Tokyo','yyyy-MM-dd');
     events.forEach(e=>{
       if(unit&&e.unit!==unit)return;
-      const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));
+      const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));st.score+=Number(e.score)||0;if(r[3]==='dungeon')st.bosses=Math.max(st.bosses,Number(e.bossDefeated)||0);
       if(day===today)st.today++;if(day>st.last)st.last=day;
       if(r[3]==='endless'&&e.correct){const n=(st.endlessSessions.get(String(r[4]))||0)+1;st.endlessSessions.set(String(r[4]),n);st.endless=Math.max(st.endless,n);}
       const key=e.id+':'+e.revision;
