@@ -3,13 +3,44 @@
 const Core = (() => {
   const normalize = s => String(s||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
   const matches = (q,s) => !!normalize(s)&&[q.answer,...q.aliases].some(a=>normalize(a)===normalize(s));
-  const duration = (mode,base,completed,settings) => mode==='endless'?Math.max(Math.min(base,settings.minimum),base-Math.floor(completed/settings.decreaseEvery)*settings.decreaseBy):base;
+  const duration = (mode,base,completed,settings,boss=0) => mode==='practice'?null:mode==='dungeon'?Math.max(3,Math.round(base*[1,.85,.7][Math.min(2,boss)])):mode==='endless'?Math.max(Math.min(base,settings.minimum),base-Math.floor(completed/settings.decreaseEvery)*settings.decreaseBy):base;
   const shuffle = (arr,random=Math.random) => {const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   const deck = (arr,ordered=false,last=null) => {
     const a=ordered?arr.slice().sort((a,b)=>a.difficulty-b.difficulty):shuffle(arr);
     if(a.length>1&&a[0].id===last){const i=a.findIndex(q=>q.id!==last);if(i>0)[a[0],a[i]]=[a[i],a[0]];}
     return a;
   };
-  return {normalize,matches,duration,shuffle,deck};
+  const BOSSES=[
+    {name:'イオン・スライム',hp:320,bonus:300,icon:'ion'},
+    {name:'ストーム・ゴーレム',hp:560,bonus:600,icon:'storm'},
+    {name:'コア・ドラゴン',hp:800,bonus:1000,icon:'dragon'}
+  ];
+  const speed=(ms,seconds)=>seconds>0?Math.max(0,Math.min(1,1-ms/(seconds*1000))):0;
+  const score=(correct,wrong,combo,ms,seconds)=>correct&&seconds>0?100+(wrong===0?50:0)+Math.floor(150*speed(ms,seconds))+25*Math.min(12,Math.max(0,combo-1)):0;
+  const damage=(correct,wrong,combo,ms,seconds)=>correct?80+(wrong===0?20:0)+Math.floor(45*speed(ms,seconds))+10*Math.min(5,Math.max(0,combo-1)):0;
+  const timed=mode=>mode!=='practice';
+  const repeat=mode=>mode==='endless'||mode==='dungeon';
+  const end=(mode,status,answered,total,bosses)=>status==='timeout'&&timed(mode)||(repeat(mode)&&status==='skip')||(mode==='dungeon'?bosses>=BOSSES.length:!repeat(mode)&&answered>=total);
+  const emptyProfile=()=>({score:0,combo:0,endless:0,bosses:0,normalClear:false,first:false});
+  const mergeProfile=(a,b)=>({score:Math.max(a.score||0,b.score||0),combo:Math.max(a.combo||0,b.combo||0),endless:Math.max(a.endless||0,b.endless||0),bosses:Math.max(a.bosses||0,b.bosses||0),normalClear:!!(a.normalClear||b.normalClear),first:!!(a.first||b.first)});
+  const TITLES=[
+    ['first','はじめの一歩','制限時間ありの問題に初正解',p=>p.first],
+    ['normal','基礎の突破者','通常演習を全問正解で完走',p=>p.normalClear],
+    ['combo5','連鎖の芽','初回正答を5問連続',p=>p.combo>=5],
+    ['combo10','知識の連撃','初回正答を10問連続',p=>p.combo>=10],
+    ['combo20','連鎖の達人','初回正答を20問連続',p=>p.combo>=20],
+    ['score1500','スコアハンター','1回の演習で1,500点',p=>p.score>=1500],
+    ['score3000','知識の精鋭','1回の演習で3,000点',p=>p.score>=3000],
+    ['score6000','ラッシュマスター','1回の演習で6,000点',p=>p.score>=6000],
+    ['score10000','限界突破','1回の演習で10,000点',p=>p.score>=10000],
+    ['endless10','疾風の挑戦者','ENDLESSで10問正解',p=>p.endless>=10],
+    ['endless25','終わらない探究','ENDLESSで25問正解',p=>p.endless>=25],
+    ['endless50','無限の探究者','ENDLESSで50問正解',p=>p.endless>=50],
+    ['boss1','イオン討伐者','ダンジョンで第1ボスを討伐',p=>p.bosses>=1],
+    ['boss2','嵐を越えし者','ダンジョンで第2ボスを討伐',p=>p.bosses>=2],
+    ['boss3','SCIENCE HERO','ダンジョンの全ボスを討伐',p=>p.bosses>=3]
+  ];
+  const unlocked=p=>TITLES.filter(t=>t[3](p)).map(t=>t[0]);
+  return {normalize,matches,duration,shuffle,deck,score,damage,timed,repeat,end,BOSSES,emptyProfile,mergeProfile,TITLES,unlocked};
 })();
 </script>
