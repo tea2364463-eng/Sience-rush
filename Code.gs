@@ -5,12 +5,14 @@ const HEADERS = {
   Students: ['email','name','class'],
   Results: ['batchId','receivedAt','email','mode','sessionId','eventsJson'],
   Settings: ['key','value'],
-  QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6']
+  QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6'],
+  Assignments: ['id','title','questionIds','active','required']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
 function doGet() {
   const page = HtmlService.createTemplateFromFile('Index');
   page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
+  page.bossArt = HtmlService.createHtmlOutputFromFile('BossArt').getContent();
   return page.evaluate().setTitle('Sience Rush | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 /** Select setup in the GAS editor and run as the deploying school administrator. */
@@ -36,19 +38,20 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>name!=='QuestionImages').forEach(name=>readSetupSheet_(db,name,true));
-      ensureImageSheet_(db);
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      ensureImageSheet_(db);ensureAssignmentSheet_(db);
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
     }
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      const source=old?(name==='QuestionImages'?(readSetupSheet_(old,name,false).length?readSetupSheet_(old,name,false):[HEADERS[name]]):readSetupSheet_(old,name,true)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments'].includes(name)):[HEADERS[name],...initial[name]];
+      if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
         throw Error('移行先の「'+name+'」シートに異なるデータがあります。既存データを保護するため初期設定を中止しました。');
@@ -116,7 +119,9 @@ function identity_(db,requireTeacher){
 }
 function getBootstrap(){
   const db=db_(), user=identity_(db,false);
-  return {user,questions:activeQuestions_(db),settings:settings_(db)};
+  let questions=activeQuestions_(db);const assignment=activeAssignment_(db,questions);
+  if(assignment?.required&&!user.teacher){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
+  return {user,questions,assignment,settings:settings_(db)};
 }
 function question_(r){
   return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
@@ -177,6 +182,48 @@ function getQuestionImages(request){
   }
   return result;
 }
+function ensureAssignmentSheet_(db){
+  const name='Assignments',width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
+  if(s.getLastRow()===0){
+    if(s.getMaxColumns()<width)s.insertColumnsAfter(s.getMaxColumns(),width-s.getMaxColumns());
+    s.getRange(1,1,1,width).setValues([HEADERS[name]]).setFontWeight('bold');s.setFrozenRows(1);
+  }else readSetupSheet_(db,name,true);
+  return s;
+}
+function assignments_(db){
+  const sheet=db.getSheetByName('Assignments');if(!sheet||sheet.getLastRow()<2)return [];
+  return rows_(db,'Assignments').map(r=>{
+    let ids=[];try{ids=JSON.parse(String(r[2]));}catch(e){throw Error('Assignments シートの問題IDが不正です。');}
+    if(!Array.isArray(ids))throw Error('Assignments シートの問題IDが不正です。');
+    return {id:String(r[0]),title:String(r[1]),questionIds:ids.map(String),active:r[3]===true||String(r[3]).toUpperCase()==='TRUE',required:r[4]===true||String(r[4]).toUpperCase()==='TRUE'};
+  });
+}
+function activeAssignment_(db,questions){
+  const a=assignments_(db).find(s=>s.active);if(!a)return null;
+  const current=new Set(questions.map(q=>q.id));return {...a,questionIds:a.questionIds.filter(id=>current.has(id)),originalCount:a.questionIds.length};
+}
+function saveAssignment(input){
+  const db=db_();identity_(db,true);
+  const title=plain_(input.title,100,true),policy=String(input.policy||'draft');
+  if(!['draft','optional','required'].includes(policy)||!Array.isArray(input.questionIds)||!input.questionIds.length||input.questionIds.length>100)throw Error('セット名・公開方法・問題数（1〜100問）を確認してください。');
+  const ids=[...new Set(input.questionIds.map(x=>plain_(x,80,true)))];
+  return withLock_(()=>{
+    const available=new Set(questions_(db).filter(q=>q.active).map(q=>q.id));
+    if(ids.some(id=>!available.has(id)))throw Error('非公開・削除済みの問題が含まれています。再読み込みしてください。');
+    const s=ensureAssignmentSheet_(db),all=assignments_(db),id=input.id?plain_(input.id,80,true):Utilities.getUuid();
+    const idx=all.findIndex(a=>a.id===id);if(input.id&&idx<0)throw Error('指定セットが見つかりません。');
+    if(idx<0&&all.length>=100)throw Error('セットは100件まで登録できます。');
+    const value={id,title,questionIds:ids,active:policy!=='draft',required:policy==='required'};
+    if(value.active)all.forEach(a=>a.active=false);
+    if(idx<0)all.push(value);else all[idx]=value;
+    s.getRange(2,1,all.length,5).setValues(all.map(a=>[cell_(a.id),cell_(a.title),JSON.stringify(a.questionIds),a.active,a.required]));
+    return value;
+  });
+}
+function pauseAssignment(){
+  const db=db_();identity_(db,true);
+  return withLock_(()=>{const s=db.getSheetByName('Assignments'),all=assignments_(db);if(s&&all.length)s.getRange(2,4,all.length,1).setValues(all.map(()=>[false]));return true;});
+}
 function settings_(db){
   const s=Object.assign({},DEFAULTS);
   rows_(db,'Settings').forEach(r=>{if(Object.prototype.hasOwnProperty.call(s,r[0])&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
@@ -206,7 +253,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  return {questions:activeQuestions_(db),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
+  const questions=activeQuestions_(db);return {questions,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
@@ -264,6 +311,7 @@ function saveBatch(batch){
   if(!/^[a-zA-Z0-9-]+$/.test(id)||!/^[a-zA-Z0-9-]+$/.test(session)||!['normal','endless','review','practice','dungeon'].includes(batch.mode))throw Error('不正な記録形式です。');
   if(!Array.isArray(batch.events)||!batch.events.length||batch.events.length>20)throw Error('記録件数が不正です。');
   const map=new Map(questions_(db).map(q=>[q.id+':'+q.revision,q]));
+  const assignmentId=batch.assignmentId?plain_(batch.assignmentId,80,true):'';
   const events=batch.events.map(e=>{
     const q=map.get(String(e.id)+':'+Number(e.revision));if(!q)throw Error('問題の履歴が見つかりません。');
     const answer=plain_(e.answer||'',100,false);
@@ -272,7 +320,7 @@ function saveBatch(batch){
     if(e.status==='correct'&&!correct)throw Error('解答が問題データと一致しません。');
     const wrong=Number(e.wrong),ms=Number(e.ms);
     if(!Number.isInteger(wrong)||wrong<0||wrong>1000||!Number.isFinite(ms)||ms<0||ms>180000)throw Error('記録値が不正です。');
-    const result={id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status};
+    const result={id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status,assignmentId};
     if(e.duration!==undefined){
       const seconds=Number(e.duration),combo=Number(e.combo),boss=Number(e.bossDefeated??0);
       if(!Number.isInteger(seconds)||(batch.mode==='practice'?seconds!==0:seconds<3||seconds>120)||!Number.isInteger(combo)||combo<0||combo>1000000||(!correct||wrong>0)&&combo!==0||!Number.isInteger(boss)||boss<0||boss>3||(boss>0&&(batch.mode!=='dungeon'||!correct)))throw Error('スコア記録が不正です。');
@@ -319,7 +367,7 @@ function getMyProgress(){
 function getDashboard(filter){
   const db=db_();identity_(db,true);
   const days=Number(filter?.days ?? 30);if(![7,30,90,365,0].includes(days))throw Error('期間が不正です。');
-  const unit=String(filter&&filter.unit||''); const className=String(filter&&filter.className||'');
+  const unit=String(filter&&filter.unit||''); const className=String(filter&&filter.className||'');const assignmentId=String(filter?.assignmentId||'');
   const roster=new Map(rows_(db,'Students').map(r=>[String(r[0]).trim().toLowerCase(),{name:String(r[1]),className:String(r[2])}]));
   const students=new Map(), items=new Map(), units=new Map();
   const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd');
@@ -334,7 +382,7 @@ function getDashboard(filter){
     let events;try{events=JSON.parse(r[5]);}catch(e){return;}if(!Array.isArray(events))return;
     const day=Utilities.formatDate(date,'Asia/Tokyo','yyyy-MM-dd');
     events.forEach(e=>{
-      if(unit&&e.unit!==unit)return;
+      if(unit&&e.unit!==unit)return;if(assignmentId&&(assignmentId==='__free__'?!!e.assignmentId:e.assignmentId!==assignmentId))return;
       const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));st.score+=Number(e.score)||0;if(r[3]==='dungeon')st.bosses=Math.max(st.bosses,Number(e.bossDefeated)||0);
       if(day===today)st.today++;if(day>st.last)st.last=day;
       if(r[3]==='endless'&&e.correct){const n=(st.endlessSessions.get(String(r[4]))||0)+1;st.endlessSessions.set(String(r[4]),n);st.endless=Math.max(st.endless,n);}
@@ -346,5 +394,5 @@ function getDashboard(filter){
     });
   });
   const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,...rest}=s;return {...rest,sessions:sessions.size};}).sort((a,b)=>a.className.localeCompare(b.className,'ja',{numeric:true})||a.name.localeCompare(b.name,'ja',{numeric:true})||a.email.localeCompare(b.email));
-  return {students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
+  return {assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
 }
