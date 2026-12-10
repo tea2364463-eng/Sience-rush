@@ -11,7 +11,7 @@
 <body>
 <div class="shell">
 <header class="top">
-<div class="logo"><span>MISSION / KNOWLEDGE RETRIEVAL</span><h1>SCIENCE CORE</h1><small>理科用語演習</small></div>
+<div class="logo"><span>MISSION / KNOWLEDGE RETRIEVAL</span><h1>Sience Rush</h1><small>理科用語演習</small></div>
 <div class="row"><span id="identity" class="muted">接続中…</span><button id="adminBtn" hidden>教員管理</button><button id="homeBtn" hidden>演習ホーム</button></div>
 </header>
 <div id="notice" role="status"></div>
@@ -72,7 +72,7 @@
 <div id="roster" class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <div id="config" class="panel stack" hidden><h3>演習の既定値</h3><form id="settingsForm" class="stack"><div class="grid"><label>開始秒数<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><button class="primary">既定値を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
 </section>
-<footer class="row between" style="margin-top:18px"><small>SCIENCE CORE / v1.0</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.0</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <script>
