@@ -7,7 +7,8 @@ const HEADERS = {
   Settings: ['key','value'],
   QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6'],
   Assignments: ['id','title','questionIds','active','required'],
-  QuestionChoices: ['id','revision','choiceId','text','correct']
+  QuestionChoices: ['id','revision','choiceId','text','correct'],
+  PlayRestrictions: ['email','blocked']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
 function doGet() {
@@ -39,19 +40,19 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
-      ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);ensurePlayRestrictionSheet_(db);
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
     }
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices'].includes(name)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions'].includes(name)):[HEADERS[name],...initial[name]];
       if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
@@ -118,11 +119,54 @@ function identity_(db,requireTeacher){
   if(requireTeacher&&!teacher) throw Error('教員専用機能です。');
   return {email,teacher};
 }
+function playRestrictions_(db){
+  const sheet=db.getSheetByName('PlayRestrictions'),map=new Map();
+  if(sheet&&sheet.getLastRow()>1)for(const r of rows_(db,'PlayRestrictions')){
+    const email=String(r[0]).trim().toLowerCase();if(email)map.set(email,r[1]===true||String(r[1]).toUpperCase()==='TRUE');
+  }
+  return map;
+}
+const ALL_PLAY_KEY='__all__';
+function playBlocked_(db,user){if(user.teacher)return false;const restrictions=playRestrictions_(db);return restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true;}
+function ensurePlayRestrictionSheet_(db){
+  const name='PlayRestrictions',width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
+  if(s.getLastRow()===0){
+    if(s.getMaxColumns()<width)s.insertColumnsAfter(s.getMaxColumns(),width-s.getMaxColumns());
+    const header=s.getRange(1,1,1,width);header.setValues([HEADERS[name]]);header.setFontWeight('bold');s.setFrozenRows(1);
+  }else readSetupSheet_(db,name,true);
+  return s;
+}
+// Small authorization check: never sends other students' restrictions or question data.
+function getPlayAccess(){
+  const db=db_(),user=identity_(db,false);return {blocked:playBlocked_(db,user)};
+}
+function savePlayFlag_(db,key,blocked){
+  const sheet=ensurePlayRestrictionSheet_(db),rows=rows_(db,'PlayRestrictions');
+  const matches=rows.map((r,i)=>String(r[0]).trim().toLowerCase()===key?i:-1).filter(i=>i>=0);
+  if(!matches.length)sheet.appendRow([cell_(key),blocked]);else for(const i of matches)sheet.getRange(i+2,2).setValue(blocked);
+}
+function setAllPlayRestriction(blocked){
+  const db=db_();identity_(db,true);
+  if(typeof blocked!=='boolean')throw Error('利用制限を確認してください。');
+  return withLock_(()=>{savePlayFlag_(db,ALL_PLAY_KEY,blocked);return {blocked};});
+}
+function setPlayRestriction(email,blocked){
+  const db=db_();identity_(db,true);
+  email=plain_(String(email||'').trim().toLowerCase(),254,true);
+  const p=PropertiesService.getScriptProperties();
+  if(!/^[^\s@]+@[^\s@]+$/.test(email)||email.split('@')[1]!==p.getProperty('SCHOOL_DOMAIN')||typeof blocked!=='boolean')throw Error('学校メールアドレスと利用制限を確認してください。');
+  return withLock_(()=>{
+    if(email===p.getProperty('OWNER_EMAIL')||rows_(db,'Teachers').some(r=>String(r[0]).trim().toLowerCase()===email))throw Error('教員アカウントはプレイ制限の対象外です。');
+    savePlayFlag_(db,email,blocked);
+    return {email,blocked};
+  });
+}
 function getBootstrap(){
-  const db=db_(), user=identity_(db,false);
+  const db=db_(), user=identity_(db,false),playBlocked=playBlocked_(db,user);
+  if(playBlocked)return {user,questions:[],assignment:null,settings:settings_(db),playBlocked:true};
   let questions=activeQuestions_(db);const assignment=activeAssignment_(db,questions);
   if(assignment?.required&&!user.teacher){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
-  return {user,questions,assignment,settings:settings_(db)};
+  return {user,questions,assignment,settings:settings_(db),playBlocked:false};
 }
 function question_(r){
   return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
@@ -211,7 +255,8 @@ function putImage_(db,id,revision,data){
   if(row)sheet.getRange(row,1,1,8).setValues([values]);else sheet.appendRow(values);
 }
 function getQuestionImages(request){
-  const db=db_();identity_(db,false);
+  const db=db_(),user=identity_(db,false);
+  if(playBlocked_(db,user))throw Error('教員によりプレイが制限されています。');
   if(!Array.isArray(request)||request.length>12)throw Error('画像の取得件数が不正です。');
   const allowed=new Set(),index=imageIndex_(db),result={};
   for(const q of questions_(db)){allowed.add(imageKey_(q.id,q.revision));for(const c of q.choices)allowed.add(imageKey_(choiceImageId_(q.id,c.id),q.revision));}
@@ -294,7 +339,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  const questions=activeQuestions_(db);return {questions,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
+  const questions=activeQuestions_(db),restrictions=playRestrictions_(db);return {questions,allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
@@ -411,17 +456,18 @@ function getDashboard(filter){
   const db=db_();identity_(db,true);
   const days=Number(filter?.days ?? 30);if(![7,30,90,365,0].includes(days))throw Error('期間が不正です。');
   const unit=String(filter&&filter.unit||''); const className=String(filter&&filter.className||'');const assignmentId=String(filter?.assignmentId||'');
-  const roster=new Map(rows_(db,'Students').map(r=>[String(r[0]).trim().toLowerCase(),{name:String(r[1]),className:String(r[2])}]));
+  const restrictions=playRestrictions_(db);
+  const roster=new Map(rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>[String(r[0]).trim().toLowerCase(),{name:String(r[1]),className:String(r[2])}]));
   const students=new Map(), items=new Map(), units=new Map();
   const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd');
   const threshold=days?Date.now()-days*86400000:0;
   const blank=()=>({attempted:0,correct:0,first:0,wrong:0,ms:0});
   const add=(a,e)=>{a.attempted++;a.correct+=e.correct?1:0;a.first+=e.first?1:0;a.wrong+=Number(e.wrong)||0;a.ms+=Number(e.ms)||0;};
-  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map(),score:0,bosses:0});}return students.get(email);};
+  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',playBlocked:restrictions.get(email)===true,...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map(),score:0,bosses:0});}return students.get(email);};
   roster.forEach((r,email)=>{if(!className||r.className===className)getStudent(email);});
   rows_(db,'Results').forEach(r=>{
     const date=new Date(r[1]);if(!Number.isFinite(date.getTime())||date.getTime()<threshold)return;
-    const email=String(r[2]);if(className&&(roster.get(email)||{}).className!==className)return;
+    const email=String(r[2]).trim().toLowerCase();if(!email)return;if(className&&(roster.get(email)||{}).className!==className)return;
     let events;try{events=JSON.parse(r[5]);}catch(e){return;}if(!Array.isArray(events))return;
     const day=Utilities.formatDate(date,'Asia/Tokyo','yyyy-MM-dd');
     events.forEach(e=>{
@@ -436,6 +482,6 @@ function getDashboard(filter){
       add(units.get(e.unit),e);
     });
   });
-  const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,...rest}=s;return {...rest,sessions:sessions.size};}).sort((a,b)=>a.className.localeCompare(b.className,'ja',{numeric:true})||a.name.localeCompare(b.name,'ja',{numeric:true})||a.email.localeCompare(b.email));
-  return {assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
+  const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,...rest}=s;return {...rest,sessions:sessions.size};}); // Map insertion order: roster sheet order first, unregistered accounts appended.
+  return {allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
 }
