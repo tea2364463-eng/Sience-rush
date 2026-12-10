@@ -122,3 +122,45 @@ assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question"
 assert.equal(u.run('questions_(db_()).find(q=>q.id==="new-image-question"&&q.revision===5).choices[1].correct'),true);
 u.run('setup()');assert.equal(upgraded.sheets.QuestionChoices.rows.length,7);
 console.log('PASS: 2–4 choices, image-only answers, validation, revision history and migration');
+
+// Restriction sheet is optional for old installs and leaves the roster untouched.
+delete upgraded.sheets.PlayRestrictions;
+const rosterBefore=JSON.stringify(upgraded.sheets.Students.rows);
+u.caller('student@school.example');
+assert.equal(u.run('getPlayAccess().blocked'),false);
+assert.throws(()=>u.run('setPlayRestriction("student@school.example",true)'),/教員専用/);
+u.caller(teacher);
+assert.throws(()=>u.run('setPlayRestriction("teacher@school.example",true)'),/教員アカウント/);
+assert.throws(()=>u.run('setPlayRestriction("student@outside.example",true)'),/学校メール/);
+assert.throws(()=>u.run('setPlayRestriction("student@school.example","true")'),/学校メール/);
+assert.equal(u.run('setPlayRestriction(" STUDENT@school.example ",true).blocked'),true);
+assert.equal(u.run('getPlayAccess().blocked'),false);
+assert.equal(u.run('getTeacherData().students.find(s=>s.email==="student@school.example").playBlocked'),true);
+u.caller('student@school.example');
+assert.equal(u.run('getPlayAccess().blocked'),true);
+assert.equal(u.run('getBootstrap().playBlocked'),true);
+assert.equal(u.run('getBootstrap().questions.length'),0);
+assert.equal(u.run('getBootstrap().assignment'),null);
+assert.throws(()=>u.run('getQuestionImages([{id:"new-image-question",revision:5}])'),/プレイが制限/);
+u.caller(teacher);
+assert.equal(u.run('setPlayRestriction("student@school.example",false).blocked'),false);
+u.caller('student@school.example');
+assert.equal(u.run('getPlayAccess().blocked'),false);
+assert.ok(u.run('getBootstrap().questions.length')>0);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question",revision:5}])["new-image-question:5"]'),image);
+u.caller(teacher);u.run('setup()');
+assert.equal(upgraded.sheets.PlayRestrictions.rows.length,2);
+assert.equal(JSON.stringify(upgraded.sheets.Students.rows),rosterBefore);
+console.log('PASS: teacher-only block/unblock, existing roster preservation, blocked bootstrap and images, migration');
+// Global classroom lock is independent of individual restrictions.
+u.caller(teacher);u.run('setPlayRestriction("student@school.example",true)');
+assert.equal(u.run('setAllPlayRestriction(true).blocked'),true);
+assert.equal(u.run('getTeacherData().allPlayBlocked'),true);
+assert.equal(u.run('getPlayAccess().blocked'),false);
+u.caller('another@school.example');assert.equal(u.run('getPlayAccess().blocked'),true);
+assert.equal(u.run('getBootstrap().questions.length'),0);
+assert.throws(()=>u.run('setAllPlayRestriction(false)'),/教員専用/);
+u.caller(teacher);u.run('setAllPlayRestriction(false)');
+u.caller('another@school.example');assert.equal(u.run('getPlayAccess().blocked'),false);
+u.caller('student@school.example');assert.equal(u.run('getPlayAccess().blocked'),true);
+console.log('PASS: all-student restriction, teacher exemption, individual bans preserved on global release');
