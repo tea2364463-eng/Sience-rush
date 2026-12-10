@@ -1,4 +1,4 @@
-/** SCIENCE CORE — GAS backend. Functions ending in _ are not callable from clients. */
+/** Sience Rush — GAS backend. Functions ending in _ are not callable from clients. */
 const HEADERS = {
   Questions: ['id','revision','grade','unit','difficulty','question','answer','aliases','explanation','active'],
   Teachers: ['email'],
@@ -10,7 +10,7 @@ const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8
 function doGet() {
   const page = HtmlService.createTemplateFromFile('Index');
   page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
-  return page.evaluate().setTitle('SCIENCE CORE | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
+  return page.evaluate().setTitle('Sience Rush | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 /** Select setup in the GAS editor and run as the deploying school administrator. */
 function setup() {
@@ -22,27 +22,74 @@ function setup() {
   }
   setup_();
 }
-/** Private initialization routine. */
+/** Initialize or migrate the database to the spreadsheet bound to this GAS project. */
 function setup_() {
-  const p = PropertiesService.getScriptProperties();
-  const email = email_();
-  if (!email) throw Error('学校アカウントでスクリプトエディタから実行してください。');
-  const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try {
-    if (p.getProperty('DB_ID')) { console.log('設定済み。DB_ID: '+p.getProperty('DB_ID')); return; }
-    const db = SpreadsheetApp.create('SCIENCE CORE 管理データ');
-    Object.keys(HEADERS).forEach(name => {
-      const s = db.insertSheet(name);
-      s.getRange(1,1,1,HEADERS[name].length).setValues([HEADERS[name]]).setFontWeight('bold');
-      s.setFrozenRows(1);
+  const p=PropertiesService.getScriptProperties();
+  const email=email_();
+  if(!email)throw Error('学校アカウントでスクリプトエディタから実行してください。');
+  const db=SpreadsheetApp.getActiveSpreadsheet();
+  if(!db)throw Error('紐付け先のスプレッドシートを取得できません。スプレッドシートの「拡張機能 → Apps Script」から開き、エディタで setup を実行してください。');
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const owner=p.getProperty('OWNER_EMAIL');
+    if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
+    const oldId=p.getProperty('DB_ID'),targetId=db.getId();
+    if(oldId===targetId){
+      Object.keys(HEADERS).forEach(name=>readSetupSheet_(db,name,true));
+      console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
+      return;
+    }
+    const old=oldId?SpreadsheetApp.openById(oldId):null;
+    const initial=old?null:{
+      Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS)
+    };
+    // Preflight every destination before writing. Never overwrite existing data.
+    const plans=Object.keys(HEADERS).map(name=>{
+      const source=old?readSetupSheet_(old,name,true):[HEADERS[name],...initial[name]];
+      const existing=readSetupSheet_(db,name,false);
+      if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
+        throw Error('移行先の「'+name+'」シートに異なるデータがあります。既存データを保護するため初期設定を中止しました。');
+      }
+      return {name,source,existing};
     });
-    db.getSheetByName('Teachers').appendRow([cell_(email)]);
-    db.getSheetByName('Settings').getRange(2,1,Object.keys(DEFAULTS).length,2).setValues(Object.entries(DEFAULTS));
-    const rows=seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]);
-    db.getSheetByName('Questions').getRange(2,1,rows.length,10).setValues(rows);
-    p.setProperties({DB_ID:db.getId(), OWNER_EMAIL:email, SCHOOL_DOMAIN:email.split('@')[1]});
+    plans.forEach(({name,source,existing})=>{
+      const sheet=db.getSheetByName(name)||db.insertSheet(name);
+      const width=HEADERS[name].length;
+      if(sheet.getMaxRows()<source.length)sheet.insertRowsAfter(sheet.getMaxRows(),source.length-sheet.getMaxRows());
+      if(sheet.getMaxColumns()<width)sheet.insertColumnsAfter(sheet.getMaxColumns(),width-sheet.getMaxColumns());
+      // Append only missing rows; a partially completed migration can be safely retried.
+      for(let offset=existing.length;offset<source.length;offset+=500){
+        const rows=source.slice(offset,offset+500).map(row=>row.map(cell_));
+        sheet.getRange(offset+1,1,rows.length,width).setValues(rows);
+      }
+      sheet.getRange(1,1,1,width).setFontWeight('bold');sheet.setFrozenRows(1);
+    });
+    SpreadsheetApp.flush();
+    plans.forEach(({name,source})=>{
+      const actual=readSetupSheet_(db,name,true);
+      if(actual.length!==source.length||actual.some((row,i)=>!sameSetupRow_(row,source[i])))throw Error('移行先の「'+name+'」の検証に失敗しました。元のデータベースは変更していません。');
+    });
+    const properties={DB_ID:targetId,OWNER_EMAIL:owner||email,SCHOOL_DOMAIN:p.getProperty('SCHOOL_DOMAIN')||email.split('@')[1]};
+    if(oldId)properties.PREVIOUS_DB_ID=oldId;
+    p.setProperties(properties);
     console.log('管理用スプレッドシート: '+db.getUrl());
-  } finally { lock.releaseLock(); }
+    if(oldId)console.log('既存データをコピーしました。旧スプレッドシートはバックアップとして保持しています。');
+  }finally{lock.releaseLock();}
+}
+function sameSetupRow_(a,b){
+  return !!b&&a.length===b.length&&a.every((v,i)=>v instanceof Date&&b[i] instanceof Date?v.getTime()===b[i].getTime():v===b[i]);
+}
+function readSetupSheet_(db,name,required){
+  const sheet=db.getSheetByName(name),width=HEADERS[name].length;
+  if(!sheet||sheet.getLastRow()===0){
+    if(required)throw Error('管理データの「'+name+'」シートが見つからないか、空です。');
+    return [];
+  }
+  if(sheet.getLastColumn()>width||sheet.getMaxColumns()<width)throw Error('「'+name+'」シートの列構成が異なります。');
+  const data=sheet.getRange(1,1,sheet.getLastRow(),width).getValues();
+  if(!sameSetupRow_(data[0],HEADERS[name]))throw Error('「'+name+'」シートのヘッダーが異なります。既存データは変更していません。');
+  return data;
 }
 function email_(){return String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();}
 function db_(){
