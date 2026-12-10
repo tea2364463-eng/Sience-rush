@@ -13,8 +13,8 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.addInitScript(({questions})=>{
   const settings={seconds:5,count:2,decreaseEvery:1,decreaseBy:1,minimum:3};
   const user={email:'student@school.example',teacher:false};
-  window.calls=[];window.mockUser=user;
-  const api={getBootstrap:()=>({user,questions,settings}),saveBatch:()=>({saved:true}),
+  window.calls=[];window.mockUser=user;window.playBlocked=false;
+  const api={getBootstrap:()=>({user,questions:window.playBlocked?[]:questions,settings,playBlocked:window.playBlocked}),getPlayAccess:()=>({blocked:window.playBlocked}),saveBatch:()=>({saved:true}),
     getTeacherData:()=>({questions,settings,students:[]}),getDashboard:()=>({students:[],items:[],units:[],classes:[],availableUnits:[]})};
   const runner=(success,failure)=>new Proxy({}, {get(_,k){
     if(k==='withSuccessHandler')return f=>runner(f,failure);
@@ -28,6 +28,7 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.locator('#unit').selectOption('気象');
  await page.locator('[data-mode=endless]').click();
  await page.locator('#start').click();
+ await page.locator('#game').waitFor({state:'visible'});
  assert.equal(await page.locator('#timer').innerText(),'5');
  const answer=await page.evaluate(()=>state.game.question.aliases[0]);
  await page.locator('#answer').fill('誤答');
@@ -37,7 +38,7 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.locator('#answer').press('Enter');
  await page.locator('#next').click();
  assert.equal(await page.locator('#timer').innerText(),'4');
- assert.deepEqual(await page.evaluate(()=>window.calls),['getBootstrap']);
+ assert.deepEqual(await page.evaluate(()=>window.calls),['getBootstrap','getPlayAccess']);
  await page.locator('#skip').click();
  await page.locator('#next').click();
  await page.locator('#result').waitFor({state:'visible'});
@@ -46,6 +47,7 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.locator('#resultHome').click();
  await page.locator('[data-mode=practice]').click();
  await page.locator('#start').click();
+ await page.locator('#game').waitFor({state:'visible'});
  assert.equal(await page.locator('#timer').innerText(),'∞');
  await page.locator('#skip').click();
  assert.match(await page.locator('#feedback').innerText(),/正解を見る/);
@@ -55,12 +57,14 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.locator('#resultHome').click();
  await page.locator('[data-mode=normal]').click();
  await page.locator('#start').click();
+ await page.locator('#game').waitFor({state:'visible'});
  await page.evaluate(()=>{state.game.deadline=performance.now()-1;tick();});
  await page.locator('#result').waitFor({state:'visible'});
  assert.match(await page.locator('#resultTitle').innerText(),/TIME OVER/);
  await page.locator('#resultHome').click();
  await page.locator('[data-mode=dungeon]').click();
  await page.locator('#start').click();
+ await page.locator('#game').waitFor({state:'visible'});
  for(let j=0;j<25;j++){
    const phase=await page.evaluate(()=>state.game.phase);if(phase==='finished')break;
    await page.evaluate(()=>{document.getElementById('answer').value=state.game.question.answer;submit();});
@@ -69,6 +73,15 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace(
  await page.locator('#result').waitFor({state:'visible'});
  assert.match(await page.locator('#resultTitle').innerText(),/DUNGEON CLEAR/);
  assert.match(await page.locator('#newTitles').innerText(),/SCIENCE HERO/);
+ await page.locator('#resultHome').click();
+ await page.evaluate(()=>{window.playBlocked=true;});
+ await page.locator('#start').click();
+ await page.locator('#playBlockedBanner').waitFor({state:'visible'});
+ assert.equal(await page.locator('#missionPanel').isVisible(),false);
+ await page.evaluate(()=>{window.playBlocked=false;});
+ await page.locator('#refreshPlayAccess').click();
+ await page.locator('#missionPanel').waitFor({state:'visible'});
+ assert.equal(await page.locator('#start').isEnabled(),true);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('PASS: browser boot, wrong/retry, answer, shortening, no per-question RPC, end, sync');
  }finally{await browser.close();}
