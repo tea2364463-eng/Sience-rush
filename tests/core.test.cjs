@@ -223,3 +223,43 @@ console.log('PASS: fixed/range/free time policy and home controls, existing coun
  await start();assert.equal(accessCalls,1);assert.equal(session.game.base,20);assert.equal(started,1);
  console.log('PASS: stale home setting overridden at actual start without extra RPC');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Mode availability and assignment filters are independent of each other.
+for(const mode of core.MODES)assert.equal(core.modeAllowed(mode,{}),true);
+assert.equal(core.modeAllowed('endless',{allowedModes:'normal,practice'}),false);
+assert.equal(core.modeAllowed('practice',{allowedModes:'normal,practice'}),true);
+assert.equal(core.modeAllowed('normal',{allowedModes:''}),false);
+assert.equal(core.modeAllowed('dungeon',{allowedModes:''},true),true);
+assert.equal(core.modeAllowed('unknown',{},true),false);
+const selectionBank=[
+ {id:'a',grade:2,unit:'気象',difficulty:1,question:'雲ができる',answer:'凝結',choices:[]},
+ {id:'b',grade:2,unit:'気象',difficulty:2,question:'前線の図',answer:'寒冷前線',choices:[{},{}]},
+ {id:'c',grade:1,unit:'化学',difficulty:1,question:'水溶液',answer:'溶質',choices:[]}
+];
+const selected=new Set(['a','c']);
+assert.deepEqual(Array.from(core.filterAssignmentQuestions(selectionBank,{grade:'2',unit:'気象',type:'choice'},selected),q=>q.id),['b']);
+assert.deepEqual(Array.from(core.filterAssignmentQuestions(selectionBank,{difficulty:'1',selectedOnly:true},selected),q=>q.id),['a','c']);
+assert.deepEqual(Array.from(core.filterAssignmentQuestions(selectionBank,{search:'寒冷前線'},selected),q=>q.id),['b']);
+assert.equal(selected.size,2);
+console.log('PASS: mode permissions and combined assignment filters');
+// A mode disabled since page load is rejected without starting a different game.
+(async()=>{
+ const source=html.slice(html.indexOf('async function start(){'),html.indexOf('const choiceHistory='));
+ const session={user:{teacher:false},settings:{...rangeTime,allowedModes:'normal,endless'},screen:'home',mode:'endless',queue:[],assignment:null};
+ const dom={seconds:{value:'20'},count:{value:'1'},order:{value:'random'},start:{},again:{}};let started=0,err='';
+ const start=new Function('state','$','Core','pool','assignedScope','error','flush','unlockAudio','tone','notice','call','markPlayBlocked','show','updateUnits','applyTimePolicy','imageRefs','fetchImages','updatePool','uid','nextQuestion','startPlayWatch','let preparing=false;'+source+';return start;')(
+ session,k=>dom[k],core,()=>[{id:'q1',difficulty:1}],()=>false,e=>err=String(e),()=>{},()=>{},()=>{},()=>{},async()=>({blocked:false,settings:{...rangeTime,allowedModes:'normal'}}),()=>{},id=>{session.screen=id;},()=>{},()=>{},()=>[],async()=>{},()=>{},()=> 'run',()=>started++,()=>{});
+ await start();assert.equal(started,0);assert.equal(session.game,undefined);assert.match(err,/利用が制限/);
+ console.log('PASS: stale disabled mode refused at actual start');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{
+ const source=html.slice(html.indexOf('async function start(){'),html.indexOf('const choiceHistory='));
+ const session={user:{teacher:false},settings:rangeTime,screen:'home',mode:'normal',queue:[],assignment:null};
+ const dom={seconds:{value:'20'},count:{value:'1'},order:{value:'random'},start:{},again:{}};
+ let steps=[],started=0,err='';
+ const newAssignment={id:'new',assignmentKey:'new-key',required:true,questionIds:['q2']};
+ const start=new Function('state','$','Core','pool','assignedScope','error','flush','unlockAudio','tone','notice','call','markPlayBlocked','show','updateUnits','applyTimePolicy','imageRefs','fetchImages','updatePool','uid','nextQuestion','startPlayWatch','let preparing=false;'+source+';return start;')(
+ session,k=>dom[k],core,()=>[{id:'q1',difficulty:1}],()=>false,e=>err=String(e),()=>{},()=>{},()=>{},()=>{},async(name)=>{steps.push(name);return name==='getPlayAccess'?{blocked:false,settings:rangeTime,assignmentKey:'new-key'}:{playBlocked:false,settings:rangeTime,questions:[{id:'q2'}],assignment:newAssignment};},()=>{},id=>{session.screen=id;},()=>{},()=>{},()=>[],async()=>{},()=>{},()=> 'run',()=>started++,()=>{});
+ await start();assert.equal(started,0);assert.equal(session.assignment,newAssignment);assert.equal(session.scope,'assigned');assert.deepEqual(steps,['getPlayAccess','getBootstrap']);assert.match(err,/授業指定が更新/);
+ console.log('PASS: changed assignment refreshes before any stale question can start');
+})().catch(e=>{console.error(e);process.exitCode=1;});
