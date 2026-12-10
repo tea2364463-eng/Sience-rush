@@ -6,7 +6,8 @@ const HEADERS = {
   Results: ['batchId','receivedAt','email','mode','sessionId','eventsJson'],
   Settings: ['key','value'],
   QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6'],
-  Assignments: ['id','title','questionIds','active','required']
+  Assignments: ['id','title','questionIds','active','required'],
+  QuestionChoices: ['id','revision','choiceId','text','correct']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
 function doGet() {
@@ -38,19 +39,19 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
-      ensureImageSheet_(db);ensureAssignmentSheet_(db);
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
     }
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments'].includes(name)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices'].includes(name)):[HEADERS[name],...initial[name]];
       if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
@@ -126,7 +127,46 @@ function getBootstrap(){
 function question_(r){
   return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
 }
-function questions_(db){return rows_(db,'Questions').map(question_).filter(q=>q.id&&q.question&&q.answer);}
+function choiceImageId_(id,choiceId){return id+'#choice#'+choiceId;}
+function ensureChoiceSheet_(db){
+  const name='QuestionChoices',width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
+  if(s.getLastRow()===0){
+    if(s.getMaxColumns()<width)s.insertColumnsAfter(s.getMaxColumns(),width-s.getMaxColumns());
+    s.getRange(1,1,1,width).setValues([HEADERS[name]]).setFontWeight('bold');s.setFrozenRows(1);
+  }else readSetupSheet_(db,name,true);
+  return s;
+}
+function choiceIndex_(db){
+  const map=new Map(),s=db.getSheetByName('QuestionChoices');
+  if(s&&s.getLastRow()>1)for(const r of s.getRange(2,1,s.getLastRow()-1,5).getValues()){
+    const key=imageKey_(r[0],r[1]);if(!map.has(key))map.set(key,[]);
+    map.get(key).push({id:String(r[2]),text:String(r[3]||''),correct:r[4]===true||String(r[4]).toUpperCase()==='TRUE'});
+  }
+  return map;
+}
+function questions_(db){
+  const choices=choiceIndex_(db);
+  return rows_(db,'Questions').map(question_).filter(q=>q.id&&q.question&&q.answer).map(q=>({...q,choices:choices.get(imageKey_(q.id,q.revision))||[]}));
+}
+function validateChoices_(choices){
+  if(!Array.isArray(choices)||choices.length===1||choices.length>4)throw Error('選択肢は2〜4個にしてください。');
+  const list=choices.map((c,i)=>{
+    const text=plain_(c?.text||'',100,false),imageData=validateImage_(c?.imageData||'');
+    if(!text&&!imageData)throw Error('選択肢には文字または画像を登録してください。');
+    return {id:'C'+(i+1),text,imageData,correct:c.correct===true};
+  });
+  if(list.length&&list.filter(c=>c.correct).length!==1)throw Error('正解の選択肢を1つ指定してください。');
+  return list;
+}
+function putChoices_(db,id,revision,list){
+  const existing=db.getSheetByName('QuestionChoices');if(!existing&&!list.length)return;
+  const s=ensureChoiceSheet_(db);
+  if(s.getLastRow()>1){const rows=s.getRange(2,1,s.getLastRow()-1,3).getValues();for(let i=rows.length-1;i>=0;i--)if(String(rows[i][0])===id&&Number(rows[i][1])===revision)s.deleteRow(i+2);}
+  for(const c of list){
+    putImage_(db,choiceImageId_(id,c.id),revision,c.imageData);
+    s.appendRow([id,revision,c.id,cell_(c.text),c.correct]);
+  }
+}
 // Separate image data keeps the question bank, results and dashboard lightweight.
 const IMAGE_MAX=240000, IMAGE_CHUNK=40000;
 function imageKey_(id,revision){return String(id)+':'+Number(revision);}
@@ -148,7 +188,7 @@ function imageIndex_(db){
 }
 function activeQuestions_(db){
   const keys=imageIndex_(db).map;
-  return questions_(db).filter(q=>q.active).map(q=>({...q,hasImage:keys.has(imageKey_(q.id,q.revision))}));
+  return questions_(db).filter(q=>q.active).map(q=>({...q,hasImage:keys.has(imageKey_(q.id,q.revision)),choices:q.choices.map(c=>({...c,hasImage:keys.has(imageKey_(choiceImageId_(q.id,c.id),q.revision))}))}));
 }
 function validateImage_(data){
   if(data==='')return '';
@@ -173,7 +213,8 @@ function putImage_(db,id,revision,data){
 function getQuestionImages(request){
   const db=db_();identity_(db,false);
   if(!Array.isArray(request)||request.length>12)throw Error('画像の取得件数が不正です。');
-  const allowed=new Set(questions_(db).map(q=>imageKey_(q.id,q.revision))),index=imageIndex_(db),result={};
+  const allowed=new Set(),index=imageIndex_(db),result={};
+  for(const q of questions_(db)){allowed.add(imageKey_(q.id,q.revision));for(const c of q.choices)allowed.add(imageKey_(choiceImageId_(q.id,c.id),q.revision));}
   for(const item of request){
     const key=imageKey_(item?.id,item?.revision);
     if(!allowed.has(key))throw Error('問題が見つかりません。');
@@ -242,7 +283,7 @@ function validateSettings_(s){
 function normalize_(s){
   return String(s||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 }
-function matches_(q,s){const v=normalize_(s);return !!v&&[q.answer,...q.aliases].some(a=>normalize_(a)===v);}
+function matches_(q,s){if(q.choices?.length)return q.choices.some(c=>c.id===s&&c.correct);const v=normalize_(s);return !!v&&[q.answer,...q.aliases].some(a=>normalize_(a)===v);}
 function plain_(s,max,required){
   if(typeof s!=='string') throw Error('文字列を指定してください。');
   s=s.trim();if((required&&!s)||s.length>max)throw Error('入力が空、または長すぎます。');
@@ -258,7 +299,8 @@ function getTeacherData(){
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
   const db=db_();identity_(db,true);
-  const q={grade:Number(input.grade),unit:plain_(input.unit,60,true),difficulty:Number(input.difficulty),question:plain_(input.question,600,true),answer:plain_(input.answer,100,true),aliases:plain_(input.aliases||'',500,false),explanation:plain_(input.explanation||'',600,false)};
+  const choices=validateChoices_(input.choices??[]);
+  const q={grade:Number(input.grade),unit:plain_(input.unit,60,true),difficulty:Number(input.difficulty),question:plain_(input.question,600,true),answer:choices.length?(choices.find(c=>c.correct).text||'正解の画像'):plain_(input.answer,100,true),aliases:choices.length?'':plain_(input.aliases||'',500,false),explanation:plain_(input.explanation||'',600,false)};
   if(![1,2,3].includes(q.grade)||![1,2,3].includes(q.difficulty))throw Error('学年・難易度は1〜3です。');
   if(q.aliases.split('|').some(a=>a.length>100))throw Error('別解は1件100文字以下にしてください。');
   const suppliedImage=Object.prototype.hasOwnProperty.call(input,'imageData');
@@ -274,6 +316,7 @@ function saveQuestion(input){
     }
     const data=suppliedImage?image:(oldIndex>=0?readImage_(imageIndex_(db),id,rev-1):'');
     putImage_(db,id,rev,data);
+    putChoices_(db,id,rev,choices);
     s.appendRow([id,rev,q.grade,cell_(q.unit),q.difficulty,cell_(q.question),cell_(q.answer),cell_(q.aliases),cell_(q.explanation),true]);
     if(oldIndex>=0)s.getRange(oldIndex+2,10).setValue(false);
     return {id,revision:rev};
