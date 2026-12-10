@@ -2,9 +2,14 @@
 /* Pure game rules; duplicated server normalization intentionally tested for parity. */
 const Core = (() => {
   const normalize = s => String(s||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
-  const matches = (q,s) => !!normalize(s)&&[q.answer,...q.aliases].some(a=>normalize(a)===normalize(s));
+  const matches = (q,s) => q.choices?.length?q.choices.some(c=>c.id===s&&c.correct):!!normalize(s)&&[q.answer,...q.aliases].some(a=>normalize(a)===normalize(s));
   const duration = (mode,base,completed,settings,boss=0) => mode==='practice'?null:mode==='dungeon'?Math.max(3,Math.round(base*[1,.85,.7][Math.min(2,boss)])):mode==='endless'?Math.max(Math.min(base,settings.minimum),base-Math.floor(completed/settings.decreaseEvery)*settings.decreaseBy):base;
   const shuffle = (arr,random=Math.random) => {const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  const choiceOrder=(choices,previous=[],random=Math.random)=>{
+    const order=shuffle(choices,random);
+    if(order.length>1&&order.every((c,i)=>c.id===previous[i]))[order[0],order[1]]=[order[1],order[0]];
+    return order;
+  };
   const deck = (arr,ordered=false,last=null) => {
     const a=ordered?arr.slice().sort((a,b)=>a.difficulty-b.difficulty):shuffle(arr);
     if(a.length>1&&a[0].id===last){const i=a.findIndex(q=>q.id!==last);if(i>0)[a[0],a[i]]=[a[i],a[0]];}
@@ -41,6 +46,6 @@ const Core = (() => {
     ['boss3','SCIENCE HERO','ダンジョンの全ボスを討伐',p=>p.bosses>=3]
   ];
   const unlocked=p=>TITLES.filter(t=>t[3](p)).map(t=>t[0]);
-  return {normalize,matches,duration,shuffle,deck,score,damage,timed,repeat,end,BOSSES,emptyProfile,mergeProfile,TITLES,unlocked};
+  return {normalize,matches,duration,shuffle,choiceOrder,deck,score,damage,timed,repeat,end,BOSSES,emptyProfile,mergeProfile,TITLES,unlocked};
 })();
 </script>
