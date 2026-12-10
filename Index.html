@@ -63,6 +63,21 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 .arena.dungeon{background:radial-gradient(ellipse at 20% 40%,#1c3445,#09121e 75%)}
 @media(min-width:901px){.arena.dungeon>.stack{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);grid-template-rows:auto auto minmax(150px,1fr) auto auto auto;align-items:stretch}.arena.dungeon .hud,.arena.dungeon #timeTrack{grid-column:1/-1}.arena.dungeon #bossPanel{grid-column:1;grid-row:3/7;justify-content:start}.arena.dungeon .question{grid-column:2;grid-row:3}.arena.dungeon .answer-row{grid-column:2;grid-row:4}.arena.dungeon #feedback{grid-column:2;grid-row:5}.arena.dungeon .game-actions{grid-column:2;grid-row:6}.arena.dungeon .boss-portrait{max-height:47vh;max-width:47vh;align-self:center}.arena.dungeon .question.has-image #questionImage{height:clamp(120px,28vh,440px)}}
 @media(max-width:900px){.boss-panel{flex-direction:row;align-items:center;padding:8px}.boss-portrait{width:clamp(86px,20vw,150px)}.boss-data{flex:1}.assignment-list{max-height:45vh}}
+
+/* Subtle portrait motion: the original WebP and its frame remain unchanged. */
+.boss-portrait{transform-origin:50% 75%;will-change:auto}
+.boss-portrait.motion-on:not(.defeated):not(.is-hit){animation:boss-breathe 5.2s ease-in-out infinite;will-change:transform}
+.boss-portrait.motion-on[data-kind="0"]:not(.defeated):not(.is-hit){animation-name:boss-slime;animation-duration:3.9s}
+.boss-portrait.motion-on[data-kind="1"]:not(.defeated):not(.is-hit){animation-name:boss-breathe;animation-duration:6.2s}
+.boss-portrait.motion-on[data-kind="2"]:not(.defeated):not(.is-hit){animation-name:boss-dragon;animation-duration:5.6s}
+.boss-portrait.motion-on.is-hit{animation:boss-damage .38s ease-out both;will-change:transform,filter}
+.boss-portrait.motion-on.is-hit.defeated{animation:boss-defeat .65s ease-out both}
+@keyframes boss-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
+@keyframes boss-slime{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.008,1.016)}}
+@keyframes boss-dragon{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-1.5px) scale(1.012)}}
+@keyframes boss-damage{0%{transform:translateX(0) scale(1);filter:brightness(1)}24%{transform:translateX(4px) scale(.985);filter:brightness(1.17) saturate(.90)}60%{transform:translateX(-1px) scale(1.004);filter:brightness(1.04)}100%{transform:translateX(0) scale(1);filter:brightness(1)}}
+@keyframes boss-defeat{0%{transform:scale(1);filter:brightness(1)}23%{transform:translateX(4px) scale(.985);filter:brightness(1.12)}100%{transform:scale(.99);filter:saturate(.45) brightness(.65)}}
+@media(prefers-reduced-motion:reduce){.boss-portrait.motion-on{animation:none!important;transform:none!important;will-change:auto!important}}
 </style>
 </head>
 <body>
@@ -94,7 +109,7 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 <label id="countLabel">問題数<input id="count" type="number" min="1" max="100" step="1"></label>
 </div>
 <div id="endlessInfo" class="muted" hidden></div><div id="dungeonInfo" class="muted" hidden>3体のボスを順番に攻略。正答・速度・連続正答で攻撃力が上昇し、次のボスへ進むと時間が短くなります。</div>
-<div class="row"><label class="check"><input id="sound" type="checkbox">効果音</label><label class="check"><input id="motion" type="checkbox" checked>接近演出</label></div>
+<div class="row"><label class="check"><input id="sound" type="checkbox">効果音</label><label class="check"><input id="motion" type="checkbox" checked>接近・ボス演出</label></div>
 <div class="row between"><div class="row"><span id="poolCount" class="muted"></span><button id="refreshAssignment" type="button">指定を更新</button></div><button class="primary" id="start">START MISSION →</button></div>
 </div>
 <div class="panel stack"><div class="row between"><div><span class="tag">ACHIEVEMENTS</span><h3>称号コレクション <span id="titleCount"></span></h3></div><button id="syncTitles">記録を同期</button></div><div id="titleStats" class="grid"></div><details><summary>称号の一覧</summary><div id="titleList" class="title-list"></div></details></div>
@@ -146,7 +161,7 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 <div id="roster" class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <div id="config" class="panel stack" hidden><h3>演習の既定値</h3><form id="settingsForm" class="stack"><div class="grid"><label>開始秒数<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><button class="primary">既定値を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.2</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.2.1</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -249,10 +264,16 @@ function tick(){
   if(g.lastSecond!==seconds&&seconds<=5&&seconds>0)tone(300+seconds*35,65);g.lastSecond=seconds;
   if(g.mode!=='dungeon')draw(ratio,'active');if(left<=0){settle('timeout');return;}g.frame=requestAnimationFrame(tick);
 }
+$('bossPortrait').addEventListener('animationend',event=>{
+  if(event.animationName==='boss-damage'||event.animationName==='boss-defeat')$('bossPortrait').classList.remove('is-hit');
+});
 function renderBoss(g,hit='',defeated=false){
   const active=g.mode==='dungeon';$('bossPanel').hidden=!active;document.querySelector('.arena').classList.toggle('dungeon',active);if(!active)return;
   const n=defeated?Math.max(0,g.bosses-1):Math.min(2,g.bosses),boss=Core.BOSSES[n],hp=defeated?0:g.bossHp;
   const portrait=$('bossPortrait');portrait.setAttribute('aria-label',boss.name);if(typeof BOSS_ART==='string'&&!portrait.style.backgroundImage)portrait.style.backgroundImage='url("'+BOSS_ART+'")';portrait.style.backgroundPosition=(n*50)+'% center';portrait.classList.toggle('defeated',defeated);
+  portrait.dataset.kind=String(n);const motion=$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  portrait.classList.toggle('motion-on',motion);portrait.classList.remove('is-hit');
+  if(hit&&motion){void portrait.offsetWidth;portrait.classList.add('is-hit');}
   $('bossName').textContent=boss.name;$('bossStage').textContent='BOSS '+(n+1)+' / 3';
   $('bossHp').textContent='HP '+hp+' / '+boss.hp;$('bossHpBar').style.width=100*hp/boss.hp+'%';$('bossHit').textContent=hit;
 }
