@@ -64,20 +64,12 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 @media(min-width:901px){.arena.dungeon>.stack{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);grid-template-rows:auto auto minmax(150px,1fr) auto auto auto;align-items:stretch}.arena.dungeon .hud,.arena.dungeon #timeTrack{grid-column:1/-1}.arena.dungeon #bossPanel{grid-column:1;grid-row:3/7;justify-content:start}.arena.dungeon .question{grid-column:2;grid-row:3}.arena.dungeon .answer-row{grid-column:2;grid-row:4}.arena.dungeon #feedback{grid-column:2;grid-row:5}.arena.dungeon .game-actions{grid-column:2;grid-row:6}.arena.dungeon .boss-portrait{max-height:47vh;max-width:47vh;align-self:center}.arena.dungeon .question.has-image #questionImage{height:clamp(120px,28vh,440px)}}
 @media(max-width:900px){.boss-panel{flex-direction:row;align-items:center;padding:8px}.boss-portrait{width:clamp(86px,20vw,150px)}.boss-data{flex:1}.assignment-list{max-height:45vh}}
 
-/* Subtle portrait motion: the original WebP and its frame remain unchanged. */
-.boss-portrait{transform-origin:50% 75%;will-change:auto}
-.boss-portrait.motion-on:not(.defeated):not(.is-hit){animation:boss-breathe 5.2s ease-in-out infinite;will-change:transform}
-.boss-portrait.motion-on[data-kind="0"]:not(.defeated):not(.is-hit){animation-name:boss-slime;animation-duration:3.9s}
-.boss-portrait.motion-on[data-kind="1"]:not(.defeated):not(.is-hit){animation-name:boss-breathe;animation-duration:6.2s}
-.boss-portrait.motion-on[data-kind="2"]:not(.defeated):not(.is-hit){animation-name:boss-dragon;animation-duration:5.6s}
-.boss-portrait.motion-on.is-hit{animation:boss-damage .38s ease-out both;will-change:transform,filter}
-.boss-portrait.motion-on.is-hit.defeated{animation:boss-defeat .65s ease-out both}
-@keyframes boss-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
-@keyframes boss-slime{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.008,1.016)}}
-@keyframes boss-dragon{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-1.5px) scale(1.012)}}
-@keyframes boss-damage{0%{transform:translateX(0) scale(1);filter:brightness(1)}24%{transform:translateX(4px) scale(.985);filter:brightness(1.17) saturate(.90)}60%{transform:translateX(-1px) scale(1.004);filter:brightness(1.04)}100%{transform:translateX(0) scale(1);filter:brightness(1)}}
-@keyframes boss-defeat{0%{transform:scale(1);filter:brightness(1)}23%{transform:translateX(4px) scale(.985);filter:brightness(1.12)}100%{transform:scale(.99);filter:saturate(.45) brightness(.65)}}
-@media(prefers-reduced-motion:reduce){.boss-portrait.motion-on{animation:none!important;transform:none!important;will-change:auto!important}}
+/* The portrait stays in place. Only selected regions of the boss are deformed. */
+.boss-portrait{position:relative;overflow:hidden;transform:none!important}
+.boss-motion-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none}
+.boss-motion-canvas[hidden]{display:none!important}
+.boss-portrait.defeated{filter:saturate(.45) brightness(.65)}
+@media(prefers-reduced-motion:reduce){.boss-motion-canvas{display:none!important}}
 </style>
 </head>
 <body>
@@ -122,7 +114,7 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 <div class="hud"><div><small>QUESTION</small><br><strong id="number">01</strong></div><div style="text-align:center"><small id="timerLabel">TIME REMAINING</small><br><strong id="timer" class="time">30</strong></div><div style="text-align:right"><small>COMBO / SCORE</small><br><strong id="combo">0</strong> / <span id="score">0</span></div></div>
 <div class="bar" id="timeTrack"><div id="timebar"></div></div>
 <div id="bossPanel" class="boss-panel" hidden>
-  <div class="boss-portrait" id="bossPortrait" role="img" aria-label="ボスのイラスト"></div>
+  <div class="boss-portrait" id="bossPortrait" role="img" aria-label="ボスのイラスト"><canvas class="boss-motion-canvas" id="bossMotionCanvas" aria-hidden="true" hidden></canvas></div>
   <div class="boss-data"><div class="row between"><strong id="bossName"></strong><span id="bossStage" class="muted"></span></div><div class="boss-hp"><div id="bossHpBar"></div></div><div class="row between"><span id="bossHp" class="muted"></span><span id="bossHit" aria-live="polite"></span></div></div>
 </div>
 <div class="question"><span id="stage" class="muted"></span><div id="prompt"></div><img id="questionImage" alt="問題の図・写真" hidden></div>
@@ -161,7 +153,7 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 <div id="roster" class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <div id="config" class="panel stack" hidden><h3>演習の既定値</h3><form id="settingsForm" class="stack"><div class="grid"><label>開始秒数<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><button class="primary">既定値を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.2.1</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.2.2</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -174,7 +166,7 @@ const call=(name,...args)=>new Promise((resolve,reject)=>{google.script.run.with
 const error=e=>{$('error').textContent=e?String(e.message||e):'';};
 const notice=s=>{$('notice').textContent=s||'';};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
-function show(id){state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');}
+function show(id){if(id!=='game')BossMotion.stop();state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');}
 function readLocal(key,fallback){try{return JSON.parse(localStorage.getItem('science-core:'+state.user.email+':'+key))??fallback;}catch(e){return fallback;}}
 function writeLocal(key,value){try{localStorage.setItem('science-core:'+state.user.email+':'+key,JSON.stringify(value));return true;}catch(e){return false;}}
 function persist(){const ok=writeLocal('pending',state.queue);$('sync').textContent=state.queue.length?'未送信 '+state.queue.length+'件'+(ok?'（端末に保持）':'（再読み込みしないでください）'):'記録同期済み';$('retrySave').hidden=!state.queue.length;$('syncRetry').hidden=!state.queue.some(b=>b.ready!==false);}
@@ -264,16 +256,104 @@ function tick(){
   if(g.lastSecond!==seconds&&seconds<=5&&seconds>0)tone(300+seconds*35,65);g.lastSecond=seconds;
   if(g.mode!=='dungeon')draw(ratio,'active');if(left<=0){settle('timeout');return;}g.frame=requestAnimationFrame(tick);
 }
-$('bossPortrait').addEventListener('animationend',event=>{
-  if(event.animationName==='boss-damage'||event.animationName==='boss-defeat')$('bossPortrait').classList.remove('is-hit');
-});
+// Local mesh-like raster deformation. Normalized anatomical regions, not whole-image transforms.
+// Positive displacement means sampling from farther down/right in the source texture.
+function bossMotionFields(kind,size){
+  const count=size*size,ix=new Float32Array(count),iy=new Float32Array(count),hx=new Float32Array(count),hy=new Float32Array(count),glow=new Float32Array(count),indices=[];
+  const region=(x,y,cx,cy,rx,ry)=>{const r=((x-cx)/rx)**2+((y-cy)/ry)**2;return r<1?(1-r)**2:0;};
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const k=y*size+x,u=x/(size-1),v=y/(size-1);
+    let X=0,Y=0,H=0,V=0,G=0;
+    if(kind===0){
+      // Gel body breathes against an anchored base; crystals near the crown follow the gel.
+      const crown=region(u,v,.50,.31,.44,.30),body=region(u,v,.50,.57,.48,.40);
+      X=-(u-.50)*.13*body;Y=.048*crown+.022*body;
+      H=.045*body;V=-.036*crown-.025*body;G=Math.max(crown,body);
+    }else if(kind===1){
+      // Stone chest expands, shoulders lift independently, fists stay near their resting positions.
+      const chest=region(u,v,.50,.41,.30,.28),left=region(u,v,.25,.30,.20,.19),right=region(u,v,.75,.30,.20,.19),head=region(u,v,.50,.15,.14,.13);
+      X=-(u-.50)*.16*chest+.010*left-.010*right;Y=.026*(left+right)+.011*chest+.009*head;
+      H=.052*chest+.038*head+.026*(left+right);V=-.015*chest+.028*head;G=Math.max(chest,left,right,head);
+    }else{
+      // Head/neck nod, chest breathes, wing roots adjust. Feet and distant backdrop stay still.
+      const head=region(u,v,.61,.18,.26,.20),neck=region(u,v,.57,.34,.22,.22),chest=region(u,v,.53,.56,.29,.25),wingL=region(u,v,.22,.48,.20,.29),wingR=region(u,v,.81,.44,.17,.26);
+      X=.018*head+.012*neck-(u-.52)*.11*chest+.015*wingL-.015*wingR;Y=.025*head+.019*neck+.017*chest+.012*(wingL+wingR);
+      H=.067*head+.044*neck+.029*chest;V=-.040*head-.022*neck;G=Math.max(head,neck,chest);
+    }
+    ix[k]=X*size;iy[k]=Y*size;hx[k]=H*size;hy[k]=V*size;glow[k]=G;
+    if(Math.abs(X)+Math.abs(Y)+Math.abs(H)+Math.abs(V)+G>.0001)indices.push(k);
+  }
+  return {size,ix,iy,hx,hy,glow,indices};
+}
+function renderBossPixels(src,dst,field,breath,impact){
+  const {size,ix,iy,hx,hy,glow,indices}=field,a=src.data,b=dst.data,max=size-1;
+  b.set(a);
+  for(const k of indices){
+    const x=k%size,y=(k/size)|0,sx=Math.max(0,Math.min(max,x+ix[k]*breath+hx[k]*impact)),sy=Math.max(0,Math.min(max,y+iy[k]*breath+hy[k]*impact));
+    const x0=sx|0,y0=sy|0,x1=Math.min(max,x0+1),y1=Math.min(max,y0+1),fx=sx-x0,fy=sy-y0;
+    const p=(y0*size+x0)*4,q=(y0*size+x1)*4,r=(y1*size+x0)*4,s=(y1*size+x1)*4,d=k*4,light=glow[k]*impact*.12;
+    for(let c=0;c<3;c++){
+      const top=a[p+c]+(a[q+c]-a[p+c])*fx,bottom=a[r+c]+(a[s+c]-a[r+c])*fx;
+      b[d+c]=(top+(bottom-top)*fy)*(1+light)+(c===0?light*30:0);
+    }
+  }
+}
+function bossImpact(elapsed){
+  const t=elapsed/440;if(t<0||t>=1)return 0;
+  return t<.19?t/.19:Math.pow((1-t)/.81,1.6);
+}
+const BossMotion=(()=>{
+  const canvas=$('bossMotionCanvas'),portrait=$('bossPortrait'),periods=[3200,4500,3700];
+  let imagePromise=null,context=null,source=null,output=null,field=null,kind=-1,enabled=false,defeated=false,hitAt=-Infinity,frame=0,last=0,token=0;
+  function stop(){
+    enabled=false;token++;cancelAnimationFrame(frame);frame=0;canvas.hidden=true;hitAt=-Infinity;
+  }
+  function load(){
+    if(!imagePromise){
+      imagePromise=new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('ボス画像を読み込めませんでした。'));image.src=BOSS_ART;});
+      imagePromise.catch(()=>{imagePromise=null;});
+    }
+    return imagePromise;
+  }
+  function tick(now){
+    if(!enabled||state.screen!=='game'||state.game?.mode!=='dungeon'){stop();return;}
+    if(document.hidden){frame=requestAnimationFrame(tick);return;}
+    if(now-last>=45){
+      last=now;
+      const impact=bossImpact(now-hitAt),breath=defeated?0:(1-Math.cos(now/periods[kind]*Math.PI*2))/2;
+      renderBossPixels(source,output,field,breath,impact);
+      context.putImageData(output,0,0);
+      if(defeated&&now-hitAt>=440){stop();return;}
+    }
+    frame=requestAnimationFrame(tick);
+  }
+  async function set(n,hit,dead,on){
+    if(!on||typeof BOSS_ART!=='string'){stop();return;}
+    const t=++token;enabled=true;defeated=dead;
+    if(hit)hitAt=performance.now();else if(n!==kind)hitAt=-Infinity;
+    try{
+      if(!source||kind!==n){
+        canvas.hidden=true;cancelAnimationFrame(frame);frame=0;
+        const image=await load();if(t!==token||!enabled)return;
+        const size=portrait.clientWidth<250?256:360;
+        canvas.width=canvas.height=size;
+        context=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!context)throw Error('Canvas unavailable');
+        const panel=image.naturalWidth/3;context.drawImage(image,n*panel,0,panel,image.naturalHeight,0,0,size,size);
+        source=context.getImageData(0,0,size,size);output=context.createImageData(size,size);field=bossMotionFields(n,size);kind=n;
+      }
+      if(t!==token||!enabled)return;
+      canvas.hidden=false;
+      if(!frame){last=0;frame=requestAnimationFrame(tick);}
+    }catch(e){if(t===token){console.warn('ボスの動きを表示できません。静止画で続行します。',e);stop();}}
+  }
+  return {set,stop};
+})();
 function renderBoss(g,hit='',defeated=false){
-  const active=g.mode==='dungeon';$('bossPanel').hidden=!active;document.querySelector('.arena').classList.toggle('dungeon',active);if(!active)return;
+  const active=g.mode==='dungeon';$('bossPanel').hidden=!active;document.querySelector('.arena').classList.toggle('dungeon',active);if(!active){BossMotion.stop();return;}
   const n=defeated?Math.max(0,g.bosses-1):Math.min(2,g.bosses),boss=Core.BOSSES[n],hp=defeated?0:g.bossHp;
   const portrait=$('bossPortrait');portrait.setAttribute('aria-label',boss.name);if(typeof BOSS_ART==='string'&&!portrait.style.backgroundImage)portrait.style.backgroundImage='url("'+BOSS_ART+'")';portrait.style.backgroundPosition=(n*50)+'% center';portrait.classList.toggle('defeated',defeated);
-  portrait.dataset.kind=String(n);const motion=$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
-  portrait.classList.toggle('motion-on',motion);portrait.classList.remove('is-hit');
-  if(hit&&motion){void portrait.offsetWidth;portrait.classList.add('is-hit');}
+  const motion=$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  void BossMotion.set(n,!!hit,defeated,motion);
   $('bossName').textContent=boss.name;$('bossStage').textContent='BOSS '+(n+1)+' / 3';
   $('bossHp').textContent='HP '+hp+' / '+boss.hp;$('bossHpBar').style.width=100*hp/boss.hp+'%';$('bossHit').textContent=hit;
 }
