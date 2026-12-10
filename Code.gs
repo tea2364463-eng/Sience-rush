@@ -12,7 +12,17 @@ function doGet() {
   page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
   return page.evaluate().setTitle('SCIENCE CORE | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
-/** Run once manually in the GAS editor, as the school administrator. */
+/** Select setup in the GAS editor and run as the deploying school administrator. */
+function setup() {
+  const active=email_();
+  const effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();
+  const owner=PropertiesService.getScriptProperties().getProperty('OWNER_EMAIL');
+  if(!active||!effective||active!==effective||(owner&&active!==owner)){
+    throw Error('初期設定はデプロイ管理者本人のみ実行できます。');
+  }
+  setup_();
+}
+/** Private initialization routine. */
 function setup_() {
   const p = PropertiesService.getScriptProperties();
   const email = email_();
