@@ -64,12 +64,12 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 @media(min-width:901px){.arena.dungeon>.stack{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);grid-template-rows:auto auto minmax(150px,1fr) auto auto auto;align-items:stretch}.arena.dungeon .hud,.arena.dungeon #timeTrack{grid-column:1/-1}.arena.dungeon #bossPanel{grid-column:1;grid-row:3/7;justify-content:start}.arena.dungeon .question{grid-column:2;grid-row:3}.arena.dungeon .answer-row{grid-column:2;grid-row:4}.arena.dungeon #feedback{grid-column:2;grid-row:5}.arena.dungeon .game-actions{grid-column:2;grid-row:6}.arena.dungeon .boss-portrait{max-height:47vh;max-width:47vh;align-self:center}.arena.dungeon .question.has-image #questionImage{height:clamp(120px,28vh,440px)}}
 @media(max-width:900px){.boss-panel{flex-direction:row;align-items:center;padding:8px}.boss-portrait{width:clamp(86px,20vw,150px)}.boss-data{flex:1}.assignment-list{max-height:45vh}}
 
-/* The portrait stays in place. Only selected regions of the boss are deformed. */
+/* Pixel-art frames: the portrait and dungeon scenery stay in place. */
 .boss-portrait{position:relative;overflow:hidden;transform:none!important}
-.boss-motion-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none}
+.boss-motion-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit;pointer-events:none;image-rendering:pixelated}
 .boss-motion-canvas[hidden]{display:none!important}
 .boss-portrait.defeated{filter:saturate(.45) brightness(.65)}
-@media(prefers-reduced-motion:reduce){.boss-motion-canvas{display:none!important}}
+.boss-portrait:has(.boss-motion-canvas:not([hidden])).defeated{filter:none}
 </style>
 </head>
 <body>
@@ -153,7 +153,7 @@ body[data-screen=game] .logo span,body[data-screen=game] .logo small,body[data-s
 <div id="roster" class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <div id="config" class="panel stack" hidden><h3>演習の既定値</h3><form id="settingsForm" class="stack"><div class="grid"><label>開始秒数<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><button class="primary">既定値を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.2.2</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.3.0</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -256,98 +256,134 @@ function tick(){
   if(g.lastSecond!==seconds&&seconds<=5&&seconds>0)tone(300+seconds*35,65);g.lastSecond=seconds;
   if(g.mode!=='dungeon')draw(ratio,'active');if(left<=0){settle('timeout');return;}g.frame=requestAnimationFrame(tick);
 }
-// Local mesh-like raster deformation. Normalized anatomical regions, not whole-image transforms.
-// Positive displacement means sampling from farther down/right in the source texture.
-function bossMotionFields(kind,size){
-  const count=size*size,ix=new Float32Array(count),iy=new Float32Array(count),hx=new Float32Array(count),hy=new Float32Array(count),glow=new Float32Array(count),indices=[];
-  const region=(x,y,cx,cy,rx,ry)=>{const r=((x-cx)/rx)**2+((y-cy)/ry)**2;return r<1?(1-r)**2:0;};
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const k=y*size+x,u=x/(size-1),v=y/(size-1);
-    let X=0,Y=0,H=0,V=0,G=0;
-    if(kind===0){
-      // Gel body breathes against an anchored base; crystals near the crown follow the gel.
-      const crown=region(u,v,.50,.31,.44,.30),body=region(u,v,.50,.57,.48,.40);
-      X=-(u-.50)*.13*body;Y=.048*crown+.022*body;
-      H=.045*body;V=-.036*crown-.025*body;G=Math.max(crown,body);
-    }else if(kind===1){
-      // Stone chest expands, shoulders lift independently, fists stay near their resting positions.
-      const chest=region(u,v,.50,.41,.30,.28),left=region(u,v,.25,.30,.20,.19),right=region(u,v,.75,.30,.20,.19),head=region(u,v,.50,.15,.14,.13);
-      X=-(u-.50)*.16*chest+.010*left-.010*right;Y=.026*(left+right)+.011*chest+.009*head;
-      H=.052*chest+.038*head+.026*(left+right);V=-.015*chest+.028*head;G=Math.max(chest,left,right,head);
-    }else{
-      // Head/neck nod, chest breathes, wing roots adjust. Feet and distant backdrop stay still.
-      const head=region(u,v,.61,.18,.26,.20),neck=region(u,v,.57,.34,.22,.22),chest=region(u,v,.53,.56,.29,.25),wingL=region(u,v,.22,.48,.20,.29),wingR=region(u,v,.81,.44,.17,.26);
-      X=.018*head+.012*neck-(u-.52)*.11*chest+.015*wingL-.015*wingR;Y=.025*head+.019*neck+.017*chest+.012*(wingL+wingR);
-      H=.067*head+.044*neck+.029*chest;V=-.040*head-.022*neck;G=Math.max(head,neck,chest);
-    }
-    ix[k]=X*size;iy[k]=Y*size;hx[k]=H*size;hy[k]=V*size;glow[k]=G;
-    if(Math.abs(X)+Math.abs(Y)+Math.abs(H)+Math.abs(V)+G>.0001)indices.push(k);
-  }
-  return {size,ix,iy,hx,hy,glow,indices};
+// Original pixel sprites. Every pose is redrawn from independent body parts at 96x96.
+function bossPose(elapsed,hitElapsed,dead,motion=true){
+  if(!motion)return {phase:dead?'defeat':'idle',frame:dead?3:0};
+  if(dead)return {phase:'defeat',frame:Math.min(3,Math.max(0,Math.floor(hitElapsed/150)))};
+  if(hitElapsed>=0&&hitElapsed<540)return {phase:'hit',frame:Math.min(3,Math.floor(hitElapsed/135))};
+  return {phase:'idle',frame:Math.floor(Math.max(0,elapsed)/150)%6};
 }
-function renderBossPixels(src,dst,field,breath,impact){
-  const {size,ix,iy,hx,hy,glow,indices}=field,a=src.data,b=dst.data,max=size-1;
-  b.set(a);
-  for(const k of indices){
-    const x=k%size,y=(k/size)|0,sx=Math.max(0,Math.min(max,x+ix[k]*breath+hx[k]*impact)),sy=Math.max(0,Math.min(max,y+iy[k]*breath+hy[k]*impact));
-    const x0=sx|0,y0=sy|0,x1=Math.min(max,x0+1),y1=Math.min(max,y0+1),fx=sx-x0,fy=sy-y0;
-    const p=(y0*size+x0)*4,q=(y0*size+x1)*4,r=(y1*size+x0)*4,s=(y1*size+x1)*4,d=k*4,light=glow[k]*impact*.12;
-    for(let c=0;c<3;c++){
-      const top=a[p+c]+(a[q+c]-a[p+c])*fx,bottom=a[r+c]+(a[s+c]-a[r+c])*fx;
-      b[d+c]=(top+(bottom-top)*fy)*(1+light)+(c===0?light*30:0);
-    }
+function drawPixelBoss(ctx,kind,pose){
+  const W=96,H=96,phase=pose.phase,f=pose.frame,hit=phase==='hit',dead=phase==='defeat';
+  const idle=[0,2,4,3,1,0][f%6],recoil=hit?[7,4,2,0][f]:dead?[7,4,1,0][f]:0;
+  const bend=hit?[5,3,1,0][f]:dead?[5,9,14,17][f]:0;
+  const step=phase==='idle'?idle:0;
+  const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));};
+  // Scanline fill and integer Bresenham outlines: no antialiasing, no image scaling tricks.
+  function line(x0,y0,x1,y1,c){x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);let dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1,e=dx+dy;for(;;){rect(x0,y0,1,1,c);if(x0===x1&&y0===y1)break;const t=2*e;if(t>=dy){e+=dy;x0+=sx;}if(t<=dx){e+=dx;y0+=sy;}}}
+  function poly(points,c,outline='#091027'){
+    const p=points.map(([x,y])=>[Math.round(x),Math.round(y)]),lo=Math.max(0,Math.min(...p.map(q=>q[1]))),hi=Math.min(H-1,Math.max(...p.map(q=>q[1])));
+    for(let y=lo;y<=hi;y++){const xs=[];for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[j],b=p[i];if((a[1]<=y&&b[1]>y)||(b[1]<=y&&a[1]>y))xs.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]));}xs.sort((a,b)=>a-b);for(let i=0;i+1<xs.length;i+=2){const l=Math.ceil(xs[i]),r=Math.floor(xs[i+1]);if(r>=l)rect(l,y,r-l+1,1,c);}}
+    if(outline)for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];line(a[0],a[1],b[0],b[1],outline);}
   }
-}
-function bossImpact(elapsed){
-  const t=elapsed/440;if(t<0||t>=1)return 0;
-  return t<.19?t/.19:Math.pow((1-t)/.81,1.6);
+  function crystal(x,y,s,main,light,dark){poly([[x,y-s],[x+Math.round(s*.55),y],[x,y+s],[x-Math.round(s*.55),y]],main);poly([[x,y-s],[x,y+s],[x-Math.round(s*.55),y]],dark,null);line(x,y-s+2,x,y+s-2,light);}
+  // Fixed dungeon scene, not animated with the creature.
+  rect(0,0,W,H,'#10182b');rect(7,4,82,68,'#17243a');
+  for(let y=8;y<73;y+=9){line(0,y,95,y,'#111b2d');for(let x=(y%18===8?4:13);x<96;x+=19)line(x,y,x,y+8,'#111b2d');}
+  for(const x of [4,84]){rect(x,3,8,70,'#24344a');rect(x+1,5,2,65,'#35445b');rect(x-2,4,12,5,'#35445b');rect(x-2,68,12,5,'#283b51');}
+  poly([[28,12],[68,12],[76,25],[76,71],[20,71],[20,25]],'#0d1526','#25334b');
+  rect(0,74,96,22,'#222e43');for(let y=75;y<96;y+=7)line(0,y,95,y,'#101b2d');
+  for(const x of [8,25,48,71,88])line(48+(x-48)*.39,74,x,95,'#122033');
+  for(const x of [9,87]){rect(x-1,37,3,13,'#72513c');rect(x-2,33,5,5,'#bc873e');rect(x,30,2,7,'#e9d57c');}
+  poly([[21,82],[28,78],[68,78],[76,82],[67,86],[29,86]],'#111c2e',null);
+  const fade=dead&&f===3;ctx.save();if(fade)ctx.globalAlpha=.53;
+  const X=x=>x+recoil,Y=y=>y+bend;
+  if(kind===0){
+    const top=37-step*2+bend,wide=step?0:2;
+    const body=[[X(17-wide),80],[X(12-wide),73],[X(16-wide),61],[X(25),51],[X(30),top+5],[X(40),top],[X(54),top-2],[X(65),top+5],[X(72),52],[X(81+wide),65],[X(83+wide),76],[X(76),82],[X(25),83]];
+    poly(body,'#226a58','#071e26');
+    poly([[X(18),72],[X(25),58],[X(34),top+10],[X(45),top+5],[X(62),top+9],[X(72),59],[X(76),73],[X(66),79],[X(30),79]],'#46ac75',null);
+    poly([[X(25),62],[X(35),top+9],[X(43),top+6],[X(36),top+14],[X(29),65]],'#9ce4a2',null);
+    poly([[X(53),top+7],[X(64),top+11],[X(70),59],[X(61),54]],'#70dcb0',null);
+    crystal(X(45),Math.min(top+23,70),dead?Math.max(4,11-Math.floor(bend/3)):11,'#75f0c3','#e5fff0','#267d65');
+    crystal(X(63),Math.min(top+10,67),dead?Math.max(4,8-Math.floor(bend/4)):8,'#8aeebe','#d7ffe2','#387f64');
+    crystal(X(31),top+12,5,'#8cefc1','#e2fff0','#34775b');
+    const eyes=Math.min(top+27,73),mouth=Math.min(top+35,78);
+    rect(X(32),eyes,5,hit||dead?2:4,'#0a2a2d');rect(X(60),eyes,5,hit||dead?2:4,'#0a2a2d');
+    rect(X(33),eyes,2,1,'#e4ffe8');rect(X(61),eyes,2,1,'#e4ffe8');
+    rect(X(43),mouth,11,2,'#174f48');if(hit)rect(X(45),mouth-2,7,4,'#0d3835');
+    for(const [x,y] of [[24,70],[37,75],[69,68],[73,76],[50,76]])rect(X(x),y,2,2,'#b4f6c1');
+    line(X(22),79,X(53),81,'#66bd85');
+  }else if(kind===1){
+    const arm=hit?8:step*2,headY=Y(13)-Math.floor(step/2),upper=Y(29)-step;
+    // Grounded legs, then independent arms, torso, neck and head.
+    poly([[30,57],[45,59],[44,71],[40,76],[43,86],[24,86],[23,77],[28,70]],'#3f566b');
+    poly([[53,59],[67,57],[70,70],[74,76],[75,86],[57,86],[54,77]],'#3f566b');
+    poly([[28,73],[38,72],[40,81],[26,81]],'#7895a5',null);poly([[58,73],[69,72],[72,81],[58,81]],'#658397',null);
+    const shoulderL=[[X(29),upper],[X(17),upper+1],[X(12),upper+10],[X(16),upper+22-arm],[X(12),upper+30-arm],[X(15),upper+39-arm],[X(28),upper+39-arm],[X(32),upper+28-arm],[X(29),upper+15]];
+    const shoulderR=[[X(66),upper],[X(79),upper+1],[X(84),upper+11],[X(80),upper+22+arm],[X(84),upper+30+arm],[X(80),upper+39+arm],[X(68),upper+39+arm],[X(64),upper+29+arm],[X(68),upper+15]];
+    poly(shoulderL,'#3b5269');poly(shoulderR,'#455c72');
+    poly([[X(17),upper+5],[X(27),upper+4],[X(29),upper+13],[X(18),upper+15]],'#7895ac',null);
+    poly([[X(68),upper+4],[X(78),upper+5],[X(80),upper+14],[X(70),upper+15]],'#7895ac',null);
+    rect(X(16),upper+30-arm,11,7,'#6a8298');rect(X(69),upper+30+arm,12,7,'#6a8298');
+    poly([[X(31),upper-2],[X(65),upper-2],[X(73),upper+10],[X(64),Y(58)],[X(54),Y(66)],[X(41),Y(66)],[X(31),Y(58)],[X(24),upper+11]],'#536e84');
+    poly([[X(31),upper+2],[X(43),upper+1],[X(45),upper+13],[X(31),upper+16]],'#8aa5b6',null);poly([[X(53),upper+1],[X(65),upper+2],[X(65),upper+16],[X(51),upper+13]],'#728da3',null);
+    poly([[X(36),Y(49)],[X(48),Y(54)],[X(60),Y(49)],[X(57),Y(61)],[X(43),Y(62)]],'#334b67',null);
+    crystal(X(48),upper+19,10,'#46cffe','#d6faff','#246caa');
+    crystal(X(24),upper-3,9,'#489cd8','#cbf0ff','#285c9a');crystal(X(72),upper-3,9,'#489cd8','#cbf0ff','#285c9a');
+    poly([[X(41),headY],[X(56),headY],[X(63),headY+8],[X(60),headY+17],[X(36),headY+17],[X(34),headY+8]],'#778fa5');
+    rect(X(38),headY+6,20,8,'#263b55');rect(X(40),headY+8,6,hit?2:3,'#91f3ff');rect(X(50),headY+8,6,hit?2:3,'#91f3ff');
+    line(X(43),headY+1,X(51),headY+1,'#c2d9df');
+  }else{
+    const neck=Y(26)-step,wing=hit?10:step*3,tail=hit?5:step*2;
+    // Wings are redrawn in visibly different angular poses; tail and grounded legs are separate.
+    poly([[X(43),49],[X(29),32-wing],[X(9),20+wing],[X(15),47+wing],[X(20),47],[X(23),62],[X(31),55],[X(39),67]],'#7f373a');
+    poly([[X(43),49],[X(30),36-wing],[X(15),27+wing],[X(21),45],[X(30),51],[X(38),57]],'#c87857',null);
+    poly([[X(56),49],[X(69),32-wing],[X(87),20+wing],[X(81),47+wing],[X(75),47],[X(74),62],[X(65),55],[X(59),67]],'#7f373a');
+    poly([[X(56),49],[X(69),36-wing],[X(81),27+wing],[X(75),45],[X(66),51],[X(59),57]],'#b96b50',null);
+    poly([[43,69],[30,72],[18,76],[11,69-tail],[7,72-tail],[13,83],[29,86],[47,80]],'#a8533c');
+    poly([[31,72],[43,70],[45,80],[39,86],[24,86],[26,80]],'#733b37');
+    poly([[56,71],[68,71],[73,83],[69,86],[55,86],[53,80]],'#733b37');
+    for(const x of [26,32,38,56,62,68])rect(x,84,4,3,'#f3d6a0');
+    poly([[X(37),Y(47)],[X(49),Y(37)],[X(60),Y(42)],[X(67),Y(58)],[X(62),77],[X(48),81],[X(35),73],[X(32),59]],'#b75b3e');
+    poly([[X(46),Y(44)],[X(58),Y(47)],[X(60),Y(60)],[X(52),Y(72)],[X(43),Y(67)],[X(42),Y(55)]],'#e4a665',null);
+    for(let y=Y(54);y<Math.min(74,Y(68));y+=5)line(X(44),y,X(56),y+1,'#9d623d');
+    crystal(X(51),Y(58),8,'#f8c35d','#fff2bd','#c27639');
+    poly([[X(43),Y(47)],[X(45),neck+11],[X(57),neck+8],[X(60),Y(52)],[X(53),Y(55)]],'#c36a44');
+    poly([[X(45),neck+10],[X(42),neck-1],[X(49),neck-8],[X(63),neck-6],[X(74),neck+1],[X(76),neck+8],[X(67),neck+11],[X(57),neck+9]],'#c97548');
+    poly([[X(46),neck-2],[X(40),neck-13],[X(50),neck-8]],'#efcb9d');
+    poly([[X(58),neck-5],[X(58),neck-14],[X(66),neck-5]],'#efcb9d');
+    poly([[X(57),neck+1],[X(65),neck],[X(63),neck+4]],'#ffde74',null);rect(X(62),neck+1,2,2,'#472d2b');
+    if(hit){poly([[X(61),neck+8],[X(75),neck+8],[X(69),neck+15],[X(59),neck+12]],'#45262c');rect(X(66),neck+9,2,2,'#fff0c5');}else line(X(61),neck+7,X(73),neck+7,'#603b36');
+    for(const [x,y] of [[37,54],[39,61],[62,54],[59,69],[35,68]])rect(X(x),Y(y),3,2,'#e3965b');
+  }
+  ctx.restore();
+  if((hit||dead)&&f<2){
+    const color=f===0?'#fff0be':'#efac6a',x=kind===2?65:49,y=kind===0?43:35;
+    // Brief pixel sparks at the impact point, never flash the whole screen.
+    for(const [dx,dy] of [[-19,-9],[16,-15],[-17,11],[17,13]]){rect(x+dx,y+dy,3,3,color);rect(x+dx+1,y+dy-3,1,9,color);rect(x+dx-3,y+dy+1,9,1,color);}
+  }
 }
 const BossMotion=(()=>{
-  const canvas=$('bossMotionCanvas'),portrait=$('bossPortrait'),periods=[3200,4500,3700];
-  let imagePromise=null,context=null,source=null,output=null,field=null,kind=-1,enabled=false,defeated=false,hitAt=-Infinity,frame=0,last=0,token=0;
-  function stop(){
-    enabled=false;token++;cancelAnimationFrame(frame);frame=0;canvas.hidden=true;hitAt=-Infinity;
-  }
-  function load(){
-    if(!imagePromise){
-      imagePromise=new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('ボス画像を読み込めませんでした。'));image.src=BOSS_ART;});
-      imagePromise.catch(()=>{imagePromise=null;});
-    }
-    return imagePromise;
+  const canvas=$('bossMotionCanvas');let context=null,kind=0,enabled=false,dead=false,hitAt=-Infinity,started=0,raf=0,lastKey='';
+  function stop(){enabled=false;cancelAnimationFrame(raf);raf=0;canvas.hidden=true;lastKey='';started=0;}
+  function paint(now,motion){
+    const pose=bossPose(now-started,now-hitAt,dead,motion),key=kind+':'+pose.phase+':'+pose.frame;
+    if(key!==lastKey){lastKey=key;drawPixelBoss(context,kind,pose);}
+    return pose;
   }
   function tick(now){
-    if(!enabled||state.screen!=='game'||state.game?.mode!=='dungeon'){stop();return;}
-    if(document.hidden){frame=requestAnimationFrame(tick);return;}
-    if(now-last>=45){
-      last=now;
-      const impact=bossImpact(now-hitAt),breath=defeated?0:(1-Math.cos(now/periods[kind]*Math.PI*2))/2;
-      renderBossPixels(source,output,field,breath,impact);
-      context.putImageData(output,0,0);
-      if(defeated&&now-hitAt>=440){stop();return;}
+    raf=0;if(!enabled||state.screen!=='game'||state.game?.mode!=='dungeon'){stop();return;}
+    if(!document.hidden){
+      const motion=$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const pose=paint(now,motion);
+      if(!motion||(dead&&pose.frame===3)){enabled=false;return;}
     }
-    frame=requestAnimationFrame(tick);
+    raf=requestAnimationFrame(tick);
   }
-  async function set(n,hit,dead,on){
-    if(!on||typeof BOSS_ART!=='string'){stop();return;}
-    const t=++token;enabled=true;defeated=dead;
-    if(hit)hitAt=performance.now();else if(n!==kind)hitAt=-Infinity;
+  function set(n,hit,defeated,on){
     try{
-      if(!source||kind!==n){
-        canvas.hidden=true;cancelAnimationFrame(frame);frame=0;
-        const image=await load();if(t!==token||!enabled)return;
-        const size=portrait.clientWidth<250?256:360;
-        canvas.width=canvas.height=size;
-        context=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!context)throw Error('Canvas unavailable');
-        const panel=image.naturalWidth/3;context.drawImage(image,n*panel,0,panel,image.naturalHeight,0,0,size,size);
-        source=context.getImageData(0,0,size,size);output=context.createImageData(size,size);field=bossMotionFields(n,size);kind=n;
-      }
-      if(t!==token||!enabled)return;
-      canvas.hidden=false;
-      if(!frame){last=0;frame=requestAnimationFrame(tick);}
-    }catch(e){if(t===token){console.warn('ボスの動きを表示できません。静止画で続行します。',e);stop();}}
+      cancelAnimationFrame(raf);raf=0;enabled=false;const now=performance.now();
+      if(!context){canvas.width=canvas.height=96;context=canvas.getContext('2d',{alpha:false});if(!context)throw Error('Canvas unavailable');context.imageSmoothingEnabled=false;}
+      if(kind!==n||!started){kind=n;started=now;hitAt=-Infinity;}
+      dead=defeated;if(hit)hitAt=now;else hitAt=-Infinity;
+      lastKey='';paint(now,on);canvas.hidden=false;
+      if(on){enabled=true;raf=requestAnimationFrame(tick);}
+    }catch(e){console.warn('ドット絵を描画できません。静止画で続行します。',e);stop();}
   }
   return {set,stop};
 })();
+
 function renderBoss(g,hit='',defeated=false){
   const active=g.mode==='dungeon';$('bossPanel').hidden=!active;document.querySelector('.arena').classList.toggle('dungeon',active);if(!active){BossMotion.stop();return;}
   const n=defeated?Math.max(0,g.bosses-1):Math.min(2,g.bosses),boss=Core.BOSSES[n],hp=defeated?0:g.bossHp;
