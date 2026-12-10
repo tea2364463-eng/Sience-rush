@@ -1,0 +1,15 @@
+<script>
+/* Pure game rules; duplicated server normalization intentionally tested for parity. */
+const Core = (() => {
+  const normalize = s => String(s||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+  const matches = (q,s) => !!normalize(s)&&[q.answer,...q.aliases].some(a=>normalize(a)===normalize(s));
+  const duration = (mode,base,completed,settings) => mode==='endless'?Math.max(Math.min(base,settings.minimum),base-Math.floor(completed/settings.decreaseEvery)*settings.decreaseBy):base;
+  const shuffle = (arr,random=Math.random) => {const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  const deck = (arr,ordered=false,last=null) => {
+    const a=ordered?arr.slice().sort((a,b)=>a.difficulty-b.difficulty):shuffle(arr);
+    if(a.length>1&&a[0].id===last){const i=a.findIndex(q=>q.id!==last);if(i>0)[a[0],a[i]]=[a[i],a[0]];}
+    return a;
+  };
+  return {normalize,matches,duration,shuffle,deck};
+})();
+</script>
