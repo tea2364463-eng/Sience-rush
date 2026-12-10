@@ -190,3 +190,36 @@ console.log('PASS: dashboard roster order, filtered order, unregistered appendix
  watchState.user.teacher=false;watchState.screen='home';watch.startPlayWatch(watchState.game);assert.equal(timers.size,0);
  console.log('PASS: scheduled live play restriction, cutoff and no home/teacher polling');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Home time policy is applied to start seconds; existing mode-specific duration rules remain.
+const rangeTime={seconds:20,timePolicy:'range',minStart:10,maxStart:40,minimum:8,decreaseEvery:5,decreaseBy:2};
+assert.equal(core.startSeconds('45',{seconds:30}),45);
+assert.equal(core.startSeconds('60',{...rangeTime,timePolicy:'fixed'}),20);
+assert.equal(core.startSeconds('1',rangeTime),10);
+assert.equal(core.startSeconds('100',rangeTime),40);
+assert.equal(core.startSeconds('27',rangeTime),27);
+assert.equal(core.startSeconds('',rangeTime),20);
+assert.equal(core.duration('endless',core.startSeconds('90',{...rangeTime,timePolicy:'fixed'}),5,rangeTime),18);
+assert.equal(core.duration('dungeon',20,0,rangeTime,2),14);
+assert.equal(core.duration('practice',20,0,rangeTime),null);
+// Verify DOM behavior without a live browser.
+const timeElements={seconds:{value:'75',setAttribute(k,v){this[k]=v;}},timePolicyHint:{}};
+const timeState={settings:{...rangeTime,timePolicy:'fixed'}};
+const applyTime=new Function('state','$','Core',html.slice(html.indexOf('function applyTimePolicy('),html.indexOf('function updateTimePolicyEditor('))+';return applyTimePolicy;')(timeState,k=>timeElements[k],core);
+applyTime();assert.equal(timeElements.seconds.value,'20');assert.equal(timeElements.seconds.readOnly,true);
+timeState.settings=rangeTime;timeElements.seconds.value='100';applyTime();assert.equal(timeElements.seconds.value,'40');assert.equal(timeElements.seconds.readOnly,false);assert.equal(timeElements.seconds.min,10);assert.equal(timeElements.seconds.max,40);
+timeState.settings={...rangeTime,timePolicy:'free'};timeElements.seconds.value='100';applyTime();assert.equal(timeElements.seconds.value,'100');assert.equal(timeElements.seconds.max,120);
+console.log('PASS: fixed/range/free time policy and home controls, existing countdown rules');
+// Latest teacher policy takes precedence over stale home state on the next start.
+(async()=>{
+ const source=html.slice(html.indexOf('async function start(){'),html.indexOf('const choiceHistory='));
+ const config={...rangeTime,timePolicy:'fixed',seconds:20};
+ const session={user:{teacher:false},settings:{...rangeTime,timePolicy:'free'},screen:'home',mode:'normal',queue:[],assignment:null};
+ const dom={seconds:{value:'90'},count:{value:'1'},order:{value:'random'},start:{},again:{}};
+ const question={id:'q1',difficulty:1};let started=0,accessCalls=0;
+ const code='let preparing=false;'+source+';return start;';
+ const start=new Function('state','$','Core','pool','assignedScope','error','flush','unlockAudio','tone','notice','call','markPlayBlocked','show','updateUnits','applyTimePolicy','imageRefs','fetchImages','updatePool','uid','nextQuestion','startPlayWatch',code)(
+ session,k=>dom[k],core,()=>[question],()=>false,e=>{throw e instanceof Error?e:new Error(e);},()=>{},()=>{},()=>{},()=>{},async (name,flag)=>{assert.equal(name,'getPlayAccess');assert.equal(flag,true);accessCalls++;return {blocked:false,settings:config};},()=>{},id=>{session.screen=id;},()=>{},()=>{dom.seconds.value=String(core.startSeconds(dom.seconds.value,session.settings));},()=>[],async()=>{},()=>{},()=> 'run',()=>started++,()=>{});
+ await start();assert.equal(accessCalls,1);assert.equal(session.game.base,20);assert.equal(started,1);
+ console.log('PASS: stale home setting overridden at actual start without extra RPC');
+})().catch(e=>{console.error(e);process.exitCode=1;});
