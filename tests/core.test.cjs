@@ -10,7 +10,7 @@ const sheet=name=>({getLastRow:()=>values[name].length+1,getRange:()=>({getValue
 const context=vm.createContext({
  Session:{getActiveUser:()=>({getEmail:()=>active})},
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},
- SpreadsheetApp:{openById:()=>({getSheetByName:name=>sheet(name)})},
+ SpreadsheetApp:{openById:()=>({getSheetByName:name=>Object.hasOwn(values,name)?sheet(name):null})},
  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
  Utilities:{formatDate:d=>d.toISOString().slice(0,10)},console
 });
