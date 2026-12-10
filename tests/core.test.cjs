@@ -152,3 +152,41 @@ const right=ids.choices.children.find(b=>b.dataset.choiceId==='C2');assert.equal
 choiceUI.revealChoices(choiceGame);assert.equal(right.classList.contains('correct-choice'),true);assert.ok(ids.choices.children.every(b=>b.disabled));
 choiceGame.question={id:'text',revision:1,answer:'露点',aliases:[]};choiceUI.renderChoices(choiceGame);assert.equal(ids.answer.hidden,false);assert.equal(ids.choices.hidden,true);
 console.log('PASS: choice rendering, image option, retry, correct answer reveal, text mode');
+
+// Roster order is preserved regardless of class/name, including non-playing students.
+values.Students.splice(0,values.Students.length,
+ ['z@school.example','最後に見える名前','2年3組'],
+ ['student@school.example','生徒A','2年1組'],
+ ['a@school.example','先に見える名前','2年3組']);
+const unknownEvent=JSON.parse(saved[0][5]);
+saved.push(['unknown',new Date(),'unregistered@school.example','normal','unregistered-session',JSON.stringify(unknownEvent)]);
+values.PlayRestrictions=[['student@school.example',true],['unregistered@school.example',true]];
+active='teacher@school.example';
+const all=run('getDashboard({days:0})').students;
+assert.equal(all.map(s=>s.email).join(), 'z@school.example,student@school.example,a@school.example,unregistered@school.example');
+assert.equal(all[0].attempted,0);assert.equal(all[1].playBlocked,true);assert.equal(all[3].playBlocked,true);
+assert.equal(run('getDashboard({days:0,className:"2年3組"})').students.map(s=>s.email).join(),'z@school.example,a@school.example');
+active='student@school.example';
+assert.equal(run('getPlayAccess().blocked'),true);
+// Previously completed / queued answers may still be uploaded without losing prior records.
+assert.equal(run('saveBatch('+JSON.stringify({...batch,id:'pending-before-ban'})+')').saved,true);
+console.log('PASS: dashboard roster order, filtered order, unregistered appendix, blocked pending record sync');
+
+// Lightweight in-session checks only, stop a live run on denial and ignore stale responses.
+(async()=>{
+ const begin=html.indexOf('let preparing=false,playWatchTimer=0;'),end=html.indexOf('async function start(){',begin);
+ const watchState={screen:'game',user:{teacher:false},game:{phase:'active'},questions:[{}],assignment:{},scope:'assigned'};
+ const ui={again:{},reviewNow:{}};let completed=0,updates=0,serial=0,blocked=false,requests=0;
+ const timers=new Map();
+ const watch=new Function('state','$','updateUnits','call','finish','setTimeout','clearTimeout',html.slice(begin,end)+';return {startPlayWatch,stopPlayWatch};')(
+   watchState,k=>ui[k],()=>updates++,async name=>{assert.equal(name,'getPlayAccess');requests++;return {blocked};},
+   ()=>{completed++;watchState.game.phase='finished';watch.stopPlayWatch();},
+   (fn,delay)=>{assert.ok(delay>=60000&&delay<75000);timers.set(++serial,fn);return serial;},id=>timers.delete(id));
+ const runTimer=async()=>{const [key,fn]=timers.entries().next().value;timers.delete(key);await fn();};
+ watch.startPlayWatch(watchState.game);assert.equal(timers.size,1);assert.equal(requests,0);
+ await runTimer();assert.equal(requests,1);assert.equal(completed,0);assert.equal(timers.size,1);
+ blocked=true;await runTimer();assert.equal(completed,1);assert.equal(watchState.game.endReason,'blocked');assert.equal(watchState.playBlocked,true);assert.equal(watchState.questions.length,0);assert.equal(timers.size,0);assert.equal(updates,1);
+ watchState.game={phase:'active'};watchState.user.teacher=true;watch.startPlayWatch(watchState.game);assert.equal(timers.size,0);
+ watchState.user.teacher=false;watchState.screen='home';watch.startPlayWatch(watchState.game);assert.equal(timers.size,0);
+ console.log('PASS: scheduled live play restriction, cutoff and no home/teacher polling');
+})().catch(e=>{console.error(e);process.exitCode=1;});
