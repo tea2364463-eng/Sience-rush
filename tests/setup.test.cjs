@@ -187,3 +187,24 @@ assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,timePoli
 assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'other'})+')'),/設定方式/);
 assert.equal(u.run('getTeacherData().settings.timePolicy'),'range');
 console.log('PASS: time policy defaults, teacher-only save, server start settings, range validation');
+
+// Allowed modes are stored independently; missing legacy key = all five, empty = none.
+u.caller(teacher);
+const existingSettings=upgraded.sheets.Settings.rows;
+for(let i=existingSettings.length-1;i>=1;i--)if(existingSettings[i][0]==='allowedModes')existingSettings.splice(i,1);
+assert.equal(u.run('getBootstrap().settings.allowedModes'),'normal,endless,review,practice,dungeon');
+for(const allowed of ['normal,practice','', 'normal,endless,review,practice,dungeon']){
+ const config={...timeSettings,timePolicy:'range',allowedModes:allowed};
+ assert.equal(u.run('saveSettings('+JSON.stringify(config)+').allowedModes'),allowed);
+ u.caller('student@school.example');assert.equal(u.run('getPlayAccess(true).settings.allowedModes'),allowed);
+ assert.throws(()=>u.run('saveSettings('+JSON.stringify(config)+')'),/教員専用/);u.caller(teacher);
+}
+assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,allowedModes:'dungeon,unknown'})+')'),/演習モード/);
+const beforeKey=u.run('getPlayAccess(true).assignmentKey');
+u.run('saveAssignment('+JSON.stringify({...lesson,id:savedSet.id,policy:'required'})+')');
+const newKey=u.run('getPlayAccess(true).assignmentKey');
+assert.notEqual(beforeKey,newKey);
+assert.equal(u.run('getBootstrap().assignment.assignmentKey'),newKey);
+u.caller('student@school.example');assert.equal(u.run('getPlayAccess(true).assignmentKey'),newKey);
+assert.equal(u.run('getBootstrap().questions.length'),2);
+console.log('PASS: independent mode allowlist, legacy defaults, no-mode configuration, fresh assignment detection');
