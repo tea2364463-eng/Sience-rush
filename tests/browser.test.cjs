@@ -43,6 +43,32 @@ const html=read('Index.html').replace('<?!= core ?>',read('Core.html'));
  await page.locator('#result').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.calls.includes('saveBatch')&&state.queue.length===0);
  assert.match(await page.locator('#resultTitle').innerText(),/1問/);
+ await page.locator('#resultHome').click();
+ await page.locator('[data-mode=practice]').click();
+ await page.locator('#start').click();
+ assert.equal(await page.locator('#timer').innerText(),'∞');
+ await page.locator('#skip').click();
+ assert.match(await page.locator('#feedback').innerText(),/正解を見る/);
+ await page.locator('#next').click();
+ page.on('dialog',d=>d.accept());
+ await page.locator('#quit').click();
+ await page.locator('#resultHome').click();
+ await page.locator('[data-mode=normal]').click();
+ await page.locator('#start').click();
+ await page.evaluate(()=>{state.game.deadline=performance.now()-1;tick();});
+ await page.locator('#result').waitFor({state:'visible'});
+ assert.match(await page.locator('#resultTitle').innerText(),/TIME OVER/);
+ await page.locator('#resultHome').click();
+ await page.locator('[data-mode=dungeon]').click();
+ await page.locator('#start').click();
+ for(let j=0;j<25;j++){
+   const phase=await page.evaluate(()=>state.game.phase);if(phase==='finished')break;
+   await page.evaluate(()=>{document.getElementById('answer').value=state.game.question.answer;submit();});
+   await page.locator('#next').click();
+ }
+ await page.locator('#result').waitFor({state:'visible'});
+ assert.match(await page.locator('#resultTitle').innerText(),/DUNGEON CLEAR/);
+ assert.match(await page.locator('#newTitles').innerText(),/SCIENCE HERO/);
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('PASS: browser boot, wrong/retry, answer, shortening, no per-question RPC, end, sync');
  }finally{await browser.close();}
