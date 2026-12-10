@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const questions=vm.runInNewContext(read('Seed.gs')+';seedQuestions_()').map((q,i)=>({id:'Q'+i,revision:1,grade:q[0],unit:q[1],difficulty:q[2],question:q[3],answer:q[4],aliases:q[5].split('|'),explanation:q[6],active:true}));
-const html=read('Index.html').replace('<?!= core ?>',read('Core.html'));
+const html=read('Index.html').replace('<?!= core ?>',read('Core.html')).replace('<?!= bossArt ?>',read('BossArt.html'));
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
  try{
