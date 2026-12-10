@@ -10,7 +10,7 @@ const HEADERS = {
   QuestionChoices: ['id','revision','choiceId','text','correct'],
   PlayRestrictions: ['email','blocked']
 };
-const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
+const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8,timePolicy:'free',minStart:5,maxStart:120};
 function doGet() {
   const page = HtmlService.createTemplateFromFile('Index');
   page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
@@ -137,8 +137,9 @@ function ensurePlayRestrictionSheet_(db){
   return s;
 }
 // Small authorization check: never sends other students' restrictions or question data.
-function getPlayAccess(){
-  const db=db_(),user=identity_(db,false);return {blocked:playBlocked_(db,user)};
+function getPlayAccess(includeSettings){
+  const db=db_(),user=identity_(db,false),blocked=playBlocked_(db,user);
+  return includeSettings===true&&!blocked?{blocked,settings:settings_(db)}:{blocked};
 }
 function savePlayFlag_(db,key,blocked){
   const sheet=ensurePlayRestrictionSheet_(db),rows=rows_(db,'PlayRestrictions');
@@ -312,16 +313,21 @@ function pauseAssignment(){
 }
 function settings_(db){
   const s=Object.assign({},DEFAULTS);
-  rows_(db,'Settings').forEach(r=>{if(Object.prototype.hasOwnProperty.call(s,r[0])&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
+  rows_(db,'Settings').forEach(r=>{if(!Object.prototype.hasOwnProperty.call(s,r[0]))return;if(r[0]==='timePolicy')s.timePolicy=String(r[1]);else if(String(r[1]).trim()!==''&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
   return validateSettings_(s);
 }
 function validateSettings_(s){
-  const range={seconds:[5,120],count:[1,100],decreaseEvery:[1,50],decreaseBy:[1,30],minimum:[3,120]};
+  const range={seconds:[5,120],count:[1,100],decreaseEvery:[1,50],decreaseBy:[1,30],minimum:[3,120],minStart:[5,120],maxStart:[5,120]};
   const out={};
   Object.keys(range).forEach(k=>{
-    const n=Number(s[k]); if(!Number.isInteger(n)||n<range[k][0]||n>range[k][1]) throw Error('設定値が範囲外です: '+k);
+    const raw=(k==='minStart'||k==='maxStart')?(s[k]??DEFAULTS[k]):s[k];
+    const n=Number(raw); if(!Number.isInteger(n)||n<range[k][0]||n>range[k][1]) throw Error('設定値が範囲外です: '+k);
     out[k]=n;
   });
+  out.timePolicy=s.timePolicy??DEFAULTS.timePolicy;
+  if(!['free','fixed','range'].includes(out.timePolicy))throw Error('制限時間の設定方式が不正です。');
+  if(out.minStart>out.maxStart)throw Error('開始時間の下限は上限以下にしてください。');
+  if(out.timePolicy==='range'&&(out.seconds<out.minStart||out.seconds>out.maxStart))throw Error('開始秒数は指定範囲内にしてください。');
   if(out.minimum>out.seconds) throw Error('最短時間は開始時間以下にしてください。');
   return out;
 }
@@ -378,7 +384,7 @@ function archiveQuestion(id,revision){
 }
 function saveSettings(s){
   const db=db_();identity_(db,true);const v=validateSettings_(s);
-  return withLock_(()=>{db.getSheetByName('Settings').getRange(2,1,Object.keys(v).length,2).setValues(Object.entries(v));return v;});
+  return withLock_(()=>{const sheet=db.getSheetByName('Settings'),rows=Object.entries(v);if(sheet.getMaxRows()<rows.length+1)sheet.insertRowsAfter(sheet.getMaxRows(),rows.length+1-sheet.getMaxRows());sheet.getRange(2,1,rows.length,2).setValues(rows);return v;});
 }
 function saveStudent(input){
   const db=db_();identity_(db,true);
