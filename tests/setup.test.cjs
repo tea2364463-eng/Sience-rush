@@ -102,3 +102,23 @@ assert.ok(u.run('getBootstrap().questions.length')>2);
 u.caller('teacher@school.example');
 assert.equal(u.run('getTeacherData().assignments.length'),1);
 console.log('PASS: classroom sets, optional / required scope, teacher guard, pause and reuse');
+
+// Selectable text / image questions, revision preservation and validation.
+const choose=[{text:'雲',correct:false,imageData:''},{text:'',correct:true,imageData:image}];
+const current={...payload,id:first.id,revision:4,choices:choose};
+const multiple=save(current);assert.equal(multiple.revision,5);
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").choices.length'),2);
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").choices[1].hasImage'),true);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question#choice#C2",revision:5}])["new-image-question#choice#C2:5"]'),image);
+assert.throws(()=>save({...current,revision:5,choices:[choose[0]]}),/2〜4/);
+assert.throws(()=>save({...current,revision:5,choices:[{...choose[0],correct:true},choose[1]]}),/正解/);
+assert.throws(()=>save({...current,revision:5,choices:[{text:'',correct:false},choose[1]]}),/文字または画像/);
+assert.throws(()=>save({...current,revision:5,choices:[choose[0],{...choose[1],imageData:'data:image/svg+xml;base64,AAAA'}]}),/画像形式/);
+save({...current,revision:5,choices:[{text:'雲',correct:true},{text:'雨',correct:false},{text:'雪',correct:false},{text:'霧',correct:false}]});
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").choices.length'),4);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question#choice#C2",revision:5}])["new-image-question#choice#C2:5"]'),image);
+save({...textOnly,id:first.id,revision:6,choices:[]});
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").choices.length'),0);
+assert.equal(u.run('questions_(db_()).find(q=>q.id==="new-image-question"&&q.revision===5).choices[1].correct'),true);
+u.run('setup()');assert.equal(upgraded.sheets.QuestionChoices.rows.length,7);
+console.log('PASS: 2–4 choices, image-only answers, validation, revision history and migration');
