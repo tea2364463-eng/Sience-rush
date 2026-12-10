@@ -164,3 +164,26 @@ u.caller(teacher);u.run('setAllPlayRestriction(false)');
 u.caller('another@school.example');assert.equal(u.run('getPlayAccess().blocked'),false);
 u.caller('student@school.example');assert.equal(u.run('getPlayAccess().blocked'),true);
 console.log('PASS: all-student restriction, teacher exemption, individual bans preserved on global release');
+
+// Old Settings sheets need no migration and default to free; teachers can save all three modes.
+u.caller(teacher);u.run('setPlayRestriction("student@school.example",false)');
+const oldSettings=upgraded.sheets.Settings.rows;
+for(let i=oldSettings.length-1;i>=1;i--)if(['timePolicy','minStart','maxStart'].includes(oldSettings[i][0]))oldSettings.splice(i,1);
+assert.equal(u.run('getBootstrap().settings.timePolicy'),'free');
+const timeSettings={seconds:20,count:10,decreaseEvery:5,decreaseBy:2,minimum:8,minStart:10,maxStart:30};
+for(const mode of ['free','fixed','range']){
+ const config={...timeSettings,timePolicy:mode};
+ assert.equal(u.run('saveSettings('+JSON.stringify(config)+').timePolicy'),mode);
+ assert.equal(u.run('getTeacherData().settings.timePolicy'),mode);
+ u.caller('student@school.example');
+ assert.equal(u.run('getPlayAccess(true).settings.timePolicy'),mode);
+ assert.equal(u.run('getPlayAccess(true).settings.seconds'),20);
+ assert.equal(u.run('getPlayAccess().settings'),undefined);
+ assert.throws(()=>u.run('saveSettings('+JSON.stringify(config)+')'),/教員専用/);
+ u.caller(teacher);
+}
+assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'range',minStart:40,maxStart:30})+')'),/下限/);
+assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'range',seconds:60})+')'),/範囲内/);
+assert.throws(()=>u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'other'})+')'),/設定方式/);
+assert.equal(u.run('getTeacherData().settings.timePolicy'),'range');
+console.log('PASS: time policy defaults, teacher-only save, server start settings, range validation');
