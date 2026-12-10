@@ -93,3 +93,11 @@ assert.throws(()=>run('saveBatch('+JSON.stringify({...scored,id:'invalid',events
 active='teacher@school.example';assert.equal(run('getDashboard({days:0}).students.find(s=>s.email==="student@school.example").bosses'),1);
 assert.equal(run('getMyProgress().score'),0);
 console.log('PASS: unlimited practice, timeout termination, dungeon timing, score parity, titles, result storage, progress sync');
+active='student@school.example';
+const classroom={...batch,id:'assigned-batch',sessionId:'assigned-run',assignmentId:'lesson123'};
+assert.equal(run('saveBatch('+JSON.stringify(classroom)+')').saved,true);
+assert.equal(JSON.parse(saved.at(-1)[5])[0].assignmentId,'lesson123');
+active='teacher@school.example';
+assert.equal(run('getDashboard({days:0,assignmentId:"lesson123"}).students.find(s=>s.email==="student@school.example").attempted'),1);
+assert.equal(run('getDashboard({days:0,assignmentId:"__free__"}).students.find(s=>s.email==="student@school.example").attempted'),3);
+console.log('PASS: classroom result tags and dashboard filtering');
