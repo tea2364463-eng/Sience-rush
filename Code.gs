@@ -1,0 +1,198 @@
+/** SCIENCE CORE — GAS backend. Functions ending in _ are not callable from clients. */
+const HEADERS = {
+  Questions: ['id','revision','grade','unit','difficulty','question','answer','aliases','explanation','active'],
+  Teachers: ['email'],
+  Students: ['email','name','class'],
+  Results: ['batchId','receivedAt','email','mode','sessionId','eventsJson'],
+  Settings: ['key','value']
+};
+const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
+function doGet() {
+  const page = HtmlService.createTemplateFromFile('Index');
+  page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
+  return page.evaluate().setTitle('SCIENCE CORE | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
+}
+/** Run once manually in the GAS editor, as the school administrator. */
+function setup_() {
+  const p = PropertiesService.getScriptProperties();
+  const email = email_();
+  if (!email) throw Error('学校アカウントでスクリプトエディタから実行してください。');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    if (p.getProperty('DB_ID')) { console.log('設定済み。DB_ID: '+p.getProperty('DB_ID')); return; }
+    const db = SpreadsheetApp.create('SCIENCE CORE 管理データ');
+    Object.keys(HEADERS).forEach(name => {
+      const s = db.insertSheet(name);
+      s.getRange(1,1,1,HEADERS[name].length).setValues([HEADERS[name]]).setFontWeight('bold');
+      s.setFrozenRows(1);
+    });
+    db.getSheetByName('Teachers').appendRow([cell_(email)]);
+    db.getSheetByName('Settings').getRange(2,1,Object.keys(DEFAULTS).length,2).setValues(Object.entries(DEFAULTS));
+    const rows=seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]);
+    db.getSheetByName('Questions').getRange(2,1,rows.length,10).setValues(rows);
+    p.setProperties({DB_ID:db.getId(), OWNER_EMAIL:email, SCHOOL_DOMAIN:email.split('@')[1]});
+    console.log('管理用スプレッドシート: '+db.getUrl());
+  } finally { lock.releaseLock(); }
+}
+function email_(){return String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();}
+function db_(){
+  const id=PropertiesService.getScriptProperties().getProperty('DB_ID');
+  if(!id) throw Error('管理者による初期設定が必要です。');
+  return SpreadsheetApp.openById(id);
+}
+function rows_(db,name){
+  const s=db.getSheetByName(name);
+  if(!s) throw Error('管理シートが見つかりません: '+name);
+  const n=s.getLastRow()-1;
+  return n>0?s.getRange(2,1,n,HEADERS[name].length).getValues():[];
+}
+function identity_(db,requireTeacher){
+  const email=email_();
+  const p=PropertiesService.getScriptProperties();
+  const domain=p.getProperty('SCHOOL_DOMAIN');
+  if(!/^[^\s@]+@[^\s@]+$/.test(email) || !domain || email.split('@')[1]!==domain) throw Error('学校アカウントを確認できません。学校アカウントでアクセスしてください。');
+  const teacher=email===p.getProperty('OWNER_EMAIL') || rows_(db,'Teachers').some(r=>String(r[0]).trim().toLowerCase()===email);
+  if(requireTeacher&&!teacher) throw Error('教員専用機能です。');
+  return {email,teacher};
+}
+function getBootstrap(){
+  const db=db_(), user=identity_(db,false);
+  return {user,questions:questions_(db).filter(q=>q.active),settings:settings_(db)};
+}
+function question_(r){
+  return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
+}
+function questions_(db){return rows_(db,'Questions').map(question_).filter(q=>q.id&&q.question&&q.answer);}
+function settings_(db){
+  const s=Object.assign({},DEFAULTS);
+  rows_(db,'Settings').forEach(r=>{if(Object.prototype.hasOwnProperty.call(s,r[0])&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
+  return validateSettings_(s);
+}
+function validateSettings_(s){
+  const range={seconds:[5,120],count:[1,100],decreaseEvery:[1,50],decreaseBy:[1,30],minimum:[3,120]};
+  const out={};
+  Object.keys(range).forEach(k=>{
+    const n=Number(s[k]); if(!Number.isInteger(n)||n<range[k][0]||n>range[k][1]) throw Error('設定値が範囲外です: '+k);
+    out[k]=n;
+  });
+  if(out.minimum>out.seconds) throw Error('最短時間は開始時間以下にしてください。');
+  return out;
+}
+function normalize_(s){
+  return String(s||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+}
+function matches_(q,s){const v=normalize_(s);return !!v&&[q.answer,...q.aliases].some(a=>normalize_(a)===v);}
+function plain_(s,max,required){
+  if(typeof s!=='string') throw Error('文字列を指定してください。');
+  s=s.trim();if((required&&!s)||s.length>max)throw Error('入力が空、または長すぎます。');
+  return s;
+}
+/** Escape spreadsheet formulas while preserving displayed text. */
+function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
+function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
+function getTeacherData(){
+  const db=db_(); identity_(db,true);
+  return {questions:questions_(db).filter(q=>q.active),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
+}
+/** Edits create new revision, retaining original version for already running exercises. */
+function saveQuestion(input){
+  const db=db_();identity_(db,true);
+  const q={grade:Number(input.grade),unit:plain_(input.unit,60,true),difficulty:Number(input.difficulty),question:plain_(input.question,600,true),answer:plain_(input.answer,100,true),aliases:plain_(input.aliases||'',500,false),explanation:plain_(input.explanation||'',600,false)};
+  if(![1,2,3].includes(q.grade)||![1,2,3].includes(q.difficulty))throw Error('学年・難易度は1〜3です。');
+  if(q.aliases.split('|').some(a=>a.length>100))throw Error('別解は1件100文字以下にしてください。');
+  return withLock_(()=>{
+    const s=db.getSheetByName('Questions'), rows=rows_(db,'Questions');
+    const id=input.id?plain_(input.id,80,true):Utilities.getUuid();
+    let rev=1, oldIndex=-1;
+    if(input.id){
+      oldIndex=rows.findIndex(r=>String(r[0])===id&&question_(r).active);
+      if(oldIndex<0||Number(rows[oldIndex][1])!==Number(input.revision))throw Error('他の教員が更新しました。再読み込みしてください。');
+      rev=Number(rows[oldIndex][1])+1;
+    }
+    s.appendRow([id,rev,q.grade,cell_(q.unit),q.difficulty,cell_(q.question),cell_(q.answer),cell_(q.aliases),cell_(q.explanation),true]);
+    if(oldIndex>=0)s.getRange(oldIndex+2,10).setValue(false);
+    return {id,revision:rev};
+  });
+}
+function archiveQuestion(id,revision){
+  const db=db_();identity_(db,true);
+  return withLock_(()=>{
+    const i=rows_(db,'Questions').findIndex(r=>String(r[0])===id&&Number(r[1])===Number(revision)&&question_(r).active);
+    if(i<0)throw Error('問題は更新済みです。再読み込みしてください。');
+    db.getSheetByName('Questions').getRange(i+2,10).setValue(false);
+    return true;
+  });
+}
+function saveSettings(s){
+  const db=db_();identity_(db,true);const v=validateSettings_(s);
+  return withLock_(()=>{db.getSheetByName('Settings').getRange(2,1,Object.keys(v).length,2).setValues(Object.entries(v));return v;});
+}
+function saveStudent(input){
+  const db=db_();identity_(db,true);
+  const email=plain_(String(input.email||'').toLowerCase(),254,true);
+  if(!/^[^\s@]+@[^\s@]+$/.test(email)||email.split('@')[1]!==PropertiesService.getScriptProperties().getProperty('SCHOOL_DOMAIN'))throw Error('学校メールアドレスを入力してください。');
+  const name=plain_(input.name,100,true),className=plain_(input.className,50,true);
+  return withLock_(()=>{
+    const rows=rows_(db,'Students'),i=rows.findIndex(r=>String(r[0]).trim().toLowerCase()===email);
+    const s=db.getSheetByName('Students'),r=[cell_(email),cell_(name),cell_(className)];
+    if(i<0)s.appendRow(r);else s.getRange(i+2,1,1,3).setValues([r]);return true;
+  });
+}
+/** 20-question batches, idempotent. Client-reported timing/attempt count are formative only. */
+function saveBatch(batch){
+  const db=db_(),user=identity_(db,false);
+  if(user.teacher)return {saved:false,practice:true};
+  const id=plain_(batch.id,100,true),session=plain_(batch.sessionId,100,true);
+  if(!/^[a-zA-Z0-9-]+$/.test(id)||!/^[a-zA-Z0-9-]+$/.test(session)||!['normal','endless','review'].includes(batch.mode))throw Error('不正な記録形式です。');
+  if(!Array.isArray(batch.events)||!batch.events.length||batch.events.length>20)throw Error('記録件数が不正です。');
+  const map=new Map(questions_(db).map(q=>[q.id+':'+q.revision,q]));
+  const events=batch.events.map(e=>{
+    const q=map.get(String(e.id)+':'+Number(e.revision));if(!q)throw Error('問題の履歴が見つかりません。');
+    const answer=plain_(e.answer||'',100,false);
+    if(!['correct','timeout','skip'].includes(e.status))throw Error('結果が不正です。');
+    const correct=e.status==='correct'&&matches_(q,answer);
+    if(e.status==='correct'&&!correct)throw Error('解答が問題データと一致しません。');
+    const wrong=Number(e.wrong),ms=Number(e.ms);
+    if(!Number.isInteger(wrong)||wrong<0||wrong>1000||!Number.isFinite(ms)||ms<0||ms>180000)throw Error('記録値が不正です。');
+    return {id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status};
+  });
+  const json=JSON.stringify(events);if(json.length>45000)throw Error('記録が長すぎます。');
+  return withLock_(()=>{
+    const s=db.getSheetByName('Results'), key=user.email+'|'+id;
+    const found=s.getLastRow()>1&&s.getRange(2,1,s.getLastRow()-1,1).createTextFinder(key).matchEntireCell(true).findNext();
+    if(!found)s.appendRow([cell_(key),new Date(),cell_(user.email),batch.mode,session,json]);
+    return {saved:true};
+  });
+}
+function getDashboard(filter){
+  const db=db_();identity_(db,true);
+  const days=Number(filter?.days ?? 30);if(![7,30,90,365,0].includes(days))throw Error('期間が不正です。');
+  const unit=String(filter&&filter.unit||''); const className=String(filter&&filter.className||'');
+  const roster=new Map(rows_(db,'Students').map(r=>[String(r[0]).trim().toLowerCase(),{name:String(r[1]),className:String(r[2])}]));
+  const students=new Map(), items=new Map(), units=new Map();
+  const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd');
+  const threshold=days?Date.now()-days*86400000:0;
+  const blank=()=>({attempted:0,correct:0,first:0,wrong:0,ms:0});
+  const add=(a,e)=>{a.attempted++;a.correct+=e.correct?1:0;a.first+=e.first?1:0;a.wrong+=Number(e.wrong)||0;a.ms+=Number(e.ms)||0;};
+  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map()});}return students.get(email);};
+  roster.forEach((r,email)=>{if(!className||r.className===className)getStudent(email);});
+  rows_(db,'Results').forEach(r=>{
+    const date=new Date(r[1]);if(!Number.isFinite(date.getTime())||date.getTime()<threshold)return;
+    const email=String(r[2]);if(className&&(roster.get(email)||{}).className!==className)return;
+    let events;try{events=JSON.parse(r[5]);}catch(e){return;}if(!Array.isArray(events))return;
+    const day=Utilities.formatDate(date,'Asia/Tokyo','yyyy-MM-dd');
+    events.forEach(e=>{
+      if(unit&&e.unit!==unit)return;
+      const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));
+      if(day===today)st.today++;if(day>st.last)st.last=day;
+      if(r[3]==='endless'&&e.correct){const n=(st.endlessSessions.get(String(r[4]))||0)+1;st.endlessSessions.set(String(r[4]),n);st.endless=Math.max(st.endless,n);}
+      const key=e.id+':'+e.revision;
+      if(!items.has(key))items.set(key,{id:e.id,revision:e.revision,question:e.question,unit:e.unit,...blank()});
+      add(items.get(key),e);
+      if(!units.has(e.unit))units.set(e.unit,{unit:e.unit,...blank()});
+      add(units.get(e.unit),e);
+    });
+  });
+  const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,...rest}=s;return {...rest,sessions:sessions.size};}).sort((a,b)=>a.className.localeCompare(b.className,'ja',{numeric:true})||a.name.localeCompare(b.name,'ja',{numeric:true})||a.email.localeCompare(b.email));
+  return {students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
+}
