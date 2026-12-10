@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+:root{color-scheme:dark;--bg:#071322;--panel:#101f31;--line:#294158;--light:#e8f1f8;--muted:#a1b5c7;--accent:#55e0c2;--danger:#ff7463}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--light);font-family:system-ui,"Noto Sans JP",sans-serif;font-size:15px;line-height:1.6}button,input,select,textarea{font:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:8px;background:#0e2134;color:var(--light);padding:.65rem .85rem}button{cursor:pointer;font-weight:700}button:hover{border-color:var(--accent)}button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:var(--accent);color:#072321;border-color:transparent}button.danger{color:var(--danger)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #55e0c2;outline-offset:2px}input,select,textarea{min-width:0;max-width:100%}label{display:grid;gap:4px;color:var(--muted);font-size:.9rem}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.35rem,4vw,2rem);letter-spacing:.09em}h2{font-size:1.25rem}small,.muted{color:var(--muted)}[hidden]{display:none!important}.shell{width:min(1100px,100%);margin:auto;padding:16px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:12px 0 16px}.logo span{color:var(--accent);font-size:.75rem;letter-spacing:.25em;display:block}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.between{justify-content:space-between}.stack{display:grid;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(14px,3vw,24px)}.page{margin-top:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.mode{padding:15px;text-align:left;background:#14283d;min-height:100px}.mode b{display:block;color:var(--accent);font-size:1.2rem}.mode[aria-pressed=true]{border:2px solid var(--accent);background:#153a40}.mode span{font-size:.88rem;color:var(--muted)}.tag{display:inline-block;background:#173d42;color:var(--accent);padding:3px 9px;border-radius:20px;font-weight:700;font-size:.8rem}#notice{min-height:1.6rem;color:#ffc975}.arena{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--line);border-radius:19px;min-height:410px;background:#0b1c30;padding:clamp(14px,3vw,28px)}#scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}.hud{display:flex;justify-content:space-between;gap:8px;align-items:center}.hud strong{font-size:clamp(1.4rem,5vw,3rem);font-variant-numeric:tabular-nums;line-height:1.1}.time{color:var(--accent);font-size:clamp(2rem,7vw,4.5rem)!important}.urgent{color:var(--danger)!important}.bar{height:7px;background:#253a4c;border-radius:10px;overflow:hidden}.bar>div{height:100%;background:var(--accent);width:100%;transform-origin:left}.question{max-width:820px;margin:30px auto 18px;text-align:center;background:#09182be8;border:1px solid #45627b;border-radius:12px;padding:clamp(18px,4vw,34px);min-height:100px;display:grid;align-content:center;gap:8px}#prompt{font-weight:800;font-size:clamp(1.1rem,3vw,1.9rem);overflow-wrap:anywhere}.answer-row{display:flex;gap:8px;max-width:650px;margin:auto}#answer{flex:1;width:100%;font-size:clamp(1.1rem,3vw,1.65rem);background:#eef7fa;color:#112233;border:2px solid #8cabb9}#feedback{min-height:76px;margin:12px auto 0;max-width:800px;text-align:center;font-weight:700;background:#071322da;padding:9px;border-radius:10px}#feedback.good{color:var(--accent)}#feedback.bad{color:#ff9a91}.game-actions{justify-content:center;margin-top:10px}.stat{background:#0a192a;border-radius:10px;padding:14px;border:1px solid var(--line)}.stat strong{display:block;font-size:1.7rem;font-variant-numeric:tabular-nums}.table-wrap{overflow:auto;max-height:480px;border:1px solid var(--line);border-radius:10px}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}td.wrap{white-space:normal;min-width:180px;max-width:400px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#1e344a;color:#c8daea;z-index:1}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}textarea{width:100%;resize:vertical}#error{color:#ffac9e;white-space:pre-wrap;overflow-wrap:anywhere}.tabs button[aria-pressed=true]{background:#22434a;color:var(--accent)}.review-item{padding:10px;border-bottom:1px solid var(--line)}.review-item b{color:var(--accent)}.check{display:flex;align-items:center;gap:6px}.check input{width:18px;height:18px}#sync{font-size:.8rem;color:var(--muted)}@media(max-width:480px){.shell{padding:10px}.arena{min-height:400px}.question{margin-top:20px}.answer-row{flex-wrap:wrap}.answer-row button{width:100%}.hud{font-size:.75rem}.top{align-items:flex-start}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="top">
+<div class="logo"><span>MISSION / KNOWLEDGE RETRIEVAL</span><h1>SCIENCE CORE</h1><small>理科用語演習</small></div>
+<div class="row"><span id="identity" class="muted">接続中…</span><button id="adminBtn" hidden>教員管理</button><button id="homeBtn" hidden>演習ホーム</button></div>
+</header>
+<div id="notice" role="status"></div>
+<div id="error" role="alert"></div>
+<section id="loading" class="panel page">問題とアカウントを確認しています… <button id="reloadBtn" hidden>再読み込み</button></section>
+<section id="home" class="page stack" hidden>
+<div class="panel stack">
+<div><span class="tag">SELECT MISSION</span><h2>演習モードを選択</h2><p class="muted">キーボードで答え、迫るゲートを突破しよう。</p></div>
+<div class="modes">
+<button class="mode" data-mode="normal" aria-pressed="true"><b>01 / 通常演習</b><span>設定した問題数に挑戦。時間切れでも次の問題へ。</span></button>
+<button class="mode" data-mode="endless" aria-pressed="false"><b>02 / ENDLESS</b><span>正解を重ねるほど時間が短くなる。時間切れで終了。</span></button>
+<button class="mode" data-mode="review" aria-pressed="false"><b>03 / 復習</b><span>この端末で間違えた問題を再挑戦。</span></button>
+</div>
+<div class="grid">
+<label>学年<select id="grade"><option value="">全学年</option><option>1</option><option selected>2</option><option>3</option></select></label>
+<label>単元<select id="unit"></select></label>
+<label>難易度<select id="difficulty"><option value="">すべて</option><option value="1">基本</option><option value="2">標準</option><option value="3">発展</option></select></label>
+<label>出題順<select id="order"><option value="random">ランダム</option><option value="difficulty">難易度順</option></select></label>
+<label>開始制限時間（秒）<input id="seconds" type="number" min="5" max="120" step="1"></label>
+<label id="countLabel">問題数<input id="count" type="number" min="1" max="100" step="1"></label>
+</div>
+<div id="endlessInfo" class="muted" hidden></div>
+<div class="row"><label class="check"><input id="sound" type="checkbox">効果音</label><label class="check"><input id="motion" type="checkbox" checked>接近演出</label></div>
+<div class="row between"><span id="poolCount" class="muted"></span><button class="primary" id="start">START MISSION →</button></div>
+</div>
+<div class="panel"><h3>ルール</h3><p>漢字・ひらがな・登録された別解で回答できます。Enterで解答（日本語変換の確定とは別）。不正解でも時間内なら再挑戦できます。正式な表記は正解時や時間切れ時に表示されます。</p></div>
+</section>
+<section id="game" class="page" hidden>
+<div class="arena">
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="stack">
+<div class="hud"><div><small>QUESTION</small><br><strong id="number">01</strong></div><div style="text-align:center"><small>TIME REMAINING</small><br><strong id="timer" class="time">30</strong></div><div style="text-align:right"><small>COMBO / SCORE</small><br><strong id="combo">0</strong> / <span id="score">0</span></div></div>
+<div class="bar"><div id="timebar"></div></div>
+<div class="question"><span id="stage" class="muted"></span><div id="prompt"></div></div>
+<div class="answer-row"><input id="answer" type="text" placeholder="解答を入力" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" aria-label="解答"><button id="submit" class="primary">解答 ↵</button></div>
+<div id="feedback" role="status" aria-live="polite">用語を思い出して入力しよう。</div>
+<div class="row game-actions"><button id="skip">パス</button><button id="next" hidden>次へ ↵</button><button id="quit">途中終了</button></div>
+</div></div>
+</section>
+<section id="result" class="page stack" hidden>
+<div class="panel stack"><span class="tag">MISSION REPORT</span><h2 id="resultTitle">演習終了</h2><div class="grid" id="metrics"></div><p id="resultText" class="muted"></p><div class="row"><button id="again" class="primary">もう一度</button><button id="reviewNow">間違えた問題に挑戦</button><button id="resultHome">ホーム</button><button id="retrySave" hidden>記録を再送信</button></div></div>
+<div class="panel stack"><h3>復習が必要な問題</h3><div id="misses"></div></div>
+</section>
+<section id="admin" class="page stack" hidden>
+<div class="panel row between"><div><span class="tag">TEACHER ONLY</span><h2>教員管理コンソール</h2></div><button id="refreshAdmin">再読み込み</button></div>
+<div class="row tabs"><button data-tab="dashboard" aria-pressed="true">学習状況</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button><button data-tab="config" aria-pressed="false">演習設定</button></div>
+<div id="dashboard" class="panel stack">
+<div class="grid"><label>対象期間<select id="days"><option value="7">過去7日</option><option value="30" selected>過去30日</option><option value="90">過去90日</option><option value="365">過去1年</option><option value="0">全期間</option></select></label><label>学級<select id="classFilter"><option value="">全学級</option></select></label><label>単元<select id="unitFilter"><option value="">全単元</option></select></label></div>
+<button id="loadDash">集計を更新</button><div id="dashStats" class="grid"></div>
+<h3>生徒別学習状況</h3><small>登録済み名簿は未演習の生徒も表示。初回正答率で理解度を把握できます。</small><div id="studentTable" class="table-wrap"></div>
+<h3>単元別</h3><div id="unitTable" class="table-wrap"></div><h3>つまずきの多い問題（初回正答率の低い順）</h3><div id="itemTable" class="table-wrap"></div>
+</div>
+<div id="bank" class="panel stack" hidden>
+<h3>問題を登録・編集</h3><form id="questionForm" class="stack"><div class="grid"><label>学年<select name="grade"><option>1</option><option selected>2</option><option>3</option></select></label><label>単元<input name="unit" required maxlength="60"></label><label>難易度<select name="difficulty"><option value="1">基本</option><option value="2">標準</option><option value="3">発展</option></select></label></div>
+<label>問題文<textarea name="question" required maxlength="600" rows="2"></textarea></label><label>正解（正式表記）<input name="answer" required maxlength="100"></label><label>別解・読み仮名（| 区切り）<input name="aliases" maxlength="500" placeholder="ろてん|ロテン"></label><label>解説<textarea name="explanation" maxlength="600" rows="2"></textarea></label><div class="row"><button class="primary" type="submit">保存</button><button type="button" id="newQuestion">新規入力</button></div></form>
+<label>問題を検索<input id="bankSearch" placeholder="単元・問題文・答え"></label><div id="bankTable" class="table-wrap"></div>
+</div>
+<div id="roster" class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
+<div id="config" class="panel stack" hidden><h3>演習の既定値</h3><form id="settingsForm" class="stack"><div class="grid"><label>開始秒数<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><button class="primary">既定値を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
+</section>
+<footer class="row between" style="margin-top:18px"><small>SCIENCE CORE / v1.0</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+</div>
+<?!= core ?>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), $$=s=>Array.from(document.querySelectorAll(s));
+const screens=['loading','home','game','result','admin'];
+const state={user:null,questions:[],settings:null,mode:'normal',review:new Set(),queue:[],sending:false,game:null,admin:null,edit:null,screen:'loading'};
+const call=(name,...args)=>new Promise((resolve,reject)=>{google.script.run.withSuccessHandler(resolve).withFailureHandler(e=>reject(Error(e.message||String(e))))[name](...args);});
+const error=e=>{$('error').textContent=e?String(e.message||e):'';};
+const notice=s=>{$('notice').textContent=s||'';};
+const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
+function show(id){state.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');}
+function readLocal(key,fallback){try{return JSON.parse(localStorage.getItem('science-core:'+state.user.email+':'+key))??fallback;}catch(e){return fallback;}}
+function writeLocal(key,value){try{localStorage.setItem('science-core:'+state.user.email+':'+key,JSON.stringify(value));return true;}catch(e){return false;}}
+function persist(){const ok=writeLocal('pending',state.queue);$('sync').textContent=state.queue.length?'未送信 '+state.queue.length+'件'+(ok?'（端末に保持）':'（再読み込みしないでください）'):'記録同期済み';$('retrySave').hidden=!state.queue.length;$('syncRetry').hidden=!state.queue.some(b=>b.ready!==false);}
+async function flush(){
+  if(state.sending||!state.queue.length||state.queue[0].ready===false||state.user?.teacher)return;
+  state.sending=true;
+  try{while(state.queue.length&&state.queue[0].ready!==false){const batch=state.queue[0];const result=await call('saveBatch',batch);if(!result.saved)throw Error('保存できませんでした');state.queue.shift();persist();}}
+  catch(e){persist();$('sync').textContent+=' / 再送信してください';console.warn(e.message);}
+  finally{state.sending=false;$('retrySave').hidden=!state.queue.length;$('syncRetry').hidden=!state.queue.some(b=>b.ready!==false);}
+}
+function record(g,event){
+  if(state.user.teacher)return;
+  let batch=state.queue[state.queue.length-1];
+  if(!batch||batch.ready!==false||batch.sessionId!==g.sessionId){
+    batch={id:uid(),sessionId:g.sessionId,mode:g.mode,events:[],ready:false};state.queue.push(batch);
+  }
+  batch.events.push(event);if(batch.events.length>=20)batch.ready=true;
+  persist();if(batch.ready)void flush();
+}
+function seal(g){for(const batch of state.queue)if(batch.sessionId===g.sessionId)batch.ready=true;persist();void flush();}
+function options(el,values,first){const previous=el.value;el.replaceChildren();el.add(new Option(first,''));for(const v of values)el.add(new Option(v,v));if(Array.from(el.options).some(o=>o.value===previous))el.value=previous;}
+function updateUnits(){const grade=$('grade').value;options($('unit'),[...new Set(state.questions.filter(q=>!grade||q.grade===Number(grade)).map(q=>q.unit))].sort(),'全単元');updatePool();}
+function pool(){const grade=$('grade').value,unit=$('unit').value,difficulty=$('difficulty').value;return state.questions.filter(q=>(!grade||q.grade===Number(grade))&&(!unit||q.unit===unit)&&(!difficulty||q.difficulty===Number(difficulty))&&(state.mode!=='review'||state.review.has(q.id)));}
+function updatePool(){const n=pool().length;$('poolCount').textContent=n+'問から出題';$('start').disabled=!n;$('countLabel').hidden=state.mode==='endless';$('endlessInfo').hidden=state.mode!=='endless';const s=state.settings;if(s)$('endlessInfo').textContent=s.decreaseEvery+'問正解ごとに '+s.decreaseBy+'秒短縮（最短 '+Math.min(Number($('seconds').value)||s.seconds,s.minimum)+'秒）';}
+function setMode(mode){state.mode=mode;$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));updatePool();}
+async function boot(){
+  try{const data=await call('getBootstrap');Object.assign(state,data);state.review=new Set(readLocal('review',[]));state.queue=readLocal('pending',[]);state.queue.forEach(b=>b.ready=true);$('identity').textContent=data.user.teacher?'教員アカウント（試遊モード）':'学校アカウントで接続済み';$('seconds').value=data.settings.seconds;$('count').value=data.settings.count;updateUnits();show('home');persist();void flush();}
+  catch(e){error(e);$('loading').firstChild.textContent='接続に失敗しました。 ';$('reloadBtn').hidden=false;}
+}
+let audio;
+function tone(freq=600,ms=100){if(!$('sound').checked)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')void audio.resume();const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.06,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+ms/1000);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+ms/1000);}catch(e){}}
+function start(){
+  const list=pool(),base=Number($('seconds').value),count=Number($('count').value);
+  if(!list.length||!Number.isInteger(base)||base<5||base>120||(state.mode!=='endless'&&(!Number.isInteger(count)||count<1||count>100))){error('制限時間・問題数・出題条件を確認してください。');return;}
+  if(state.queue.length>100){error('未送信記録が多いため、記録を同期してから開始してください。');void flush();return;}
+  tone(440,120);
+  const ordered=$('order').value==='difficulty';
+  state.game={sessionId:uid(),mode:state.mode,base,pool:list,deck:Core.deck(list,ordered),ordered,total:Math.min(count,list.length),answered:0,correct:0,first:0,combo:0,best:0,score:0,missed:new Map(),phase:'active',frame:0,timerId:0,question:null};
+  show('game');nextQuestion();
+}
+function nextQuestion(){
+  const g=state.game;if(!g||g.phase==='finished')return;
+  clearTimeout(g.timerId);cancelAnimationFrame(g.frame);
+  if(g.mode!=='endless'&&g.answered>=g.total){finish();return;}
+  if(!g.deck.length)g.deck=Core.deck(g.pool,g.ordered,g.question?.id);
+  g.question=g.deck.shift();composing=false;compositionEnded=0;g.wrong=0;g.phase='active';g.lastSecond=null;
+  g.duration=Core.duration(g.mode,g.base,g.correct,state.settings);
+  g.started=performance.now();g.deadline=g.started+g.duration*1000;
+  $('number').textContent=String(g.answered+1).padStart(2,'0')+(g.mode==='endless'?'':' / '+g.total);
+  $('stage').textContent=g.question.grade+'年 / '+g.question.unit+' / '+['','基本','標準','発展'][g.question.difficulty];
+  $('prompt').textContent=g.question.question;$('combo').textContent=g.combo;$('score').textContent=g.score;
+  $('answer').value='';$('answer').disabled=false;$('submit').disabled=false;$('skip').disabled=false;$('next').hidden=true;
+  $('feedback').className='';$('feedback').textContent='用語を思い出して入力しよう。';$('answer').focus();
+  tick();
+}
+function tick(){
+  const g=state.game;if(!g||g.phase!=='active')return;
+  const left=Math.max(0,g.deadline-performance.now()),ratio=left/(g.duration*1000),seconds=Math.ceil(left/1000);
+  $('timer').textContent=seconds;$('timer').classList.toggle('urgent',seconds<=5);$('timebar').style.transform='scaleX('+ratio+')';$('timebar').style.background=seconds<=5?'var(--danger)':'var(--accent)';
+  if(g.lastSecond!==seconds&&seconds<=5&&seconds>0)tone(300+seconds*35,65);g.lastSecond=seconds;
+  draw(ratio,'active');if(left<=0){settle('timeout');return;}g.frame=requestAnimationFrame(tick);
+}
+function draw(ratio,phase){
+  const c=$('scene'),w=c.clientWidth,h=c.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);if(!w||!h)return;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}
+  const ctx=c.getContext('2d');if(!ctx)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const gradient=ctx.createLinearGradient(0,0,0,h);gradient.addColorStop(0,'#102d43');gradient.addColorStop(.5,'#030a17');gradient.addColorStop(1,'#18384a');ctx.fillStyle=gradient;ctx.fillRect(0,0,w,h);
+  const cx=w/2,cy=h*.47,animated=$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const p=animated?1-ratio:0,warning=ratio<.25;
+  ctx.strokeStyle='#315a71';ctx.lineWidth=1;
+  for(let i=0;i<=12;i++){const x=i*w/12;ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,h);ctx.moveTo(cx,cy);ctx.lineTo(x,0);ctx.stroke();}
+  const rect=(z,color,width)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.strokeRect(cx-w*.48*z,cy-h*.46*z,w*.96*z,h*.92*z);};
+  for(let i=0;i<7;i++){const z=.12*Math.pow(1.46,i+p*.9);rect(z,'#2b5369',Math.max(1,6*z));}
+  const z=phase==='correct'?.85+.65*(1-ratio):.22+.96*Math.pow(p,1.5),color=phase==='correct'?'#55e0c2':warning?'#ff6b55':'#72cadd';
+  const gw=w*.49*z,gh=h*.46*z;
+  ctx.lineWidth=Math.max(3,18*z);ctx.strokeStyle=color;
+  ctx.beginPath();ctx.moveTo(cx-gw,cy+gh);ctx.lineTo(cx-gw,cy-gh);ctx.lineTo(cx+gw,cy-gh);ctx.lineTo(cx+gw,cy+gh);ctx.stroke();
+  ctx.lineWidth=Math.max(2,6*z);ctx.strokeStyle=phase==='correct'?'#55e0c2':warning?'#74352e':'#2a7482';ctx.strokeRect(cx-gw,cy-gh,gw*2,gh*2);
+  if(warning||phase==='correct'){const glow=ctx.createRadialGradient(cx,cy,Math.min(w,h)*.25,cx,cy,Math.max(w,h)*.7);glow.addColorStop(0,'transparent');glow.addColorStop(1,phase==='correct'?'#36d9b844':'#ff4b3f66');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);}
+}
+let composing=false,compositionEnded=0;
+$('answer').addEventListener('compositionstart',()=>{composing=true;});
+$('answer').addEventListener('compositionend',()=>{composing=false;compositionEnded=performance.now();});
+$('answer').addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||composing||e.keyCode===229||performance.now()-compositionEnded<70)return;e.preventDefault();submit();}});
+function submit(){
+  const g=state.game;if(!g||g.phase!=='active'||composing)return;
+  if(performance.now()>=g.deadline){settle('timeout');return;}
+  const answer=$('answer').value.trim();if(!answer)return;
+  if(Core.matches(g.question,answer)){settle('correct',answer);return;}
+  g.wrong=Math.min(1000,g.wrong+1);g.combo=0;$('combo').textContent=0;$('feedback').className='bad';$('feedback').textContent='違う用語です。時間内にもう一度！';tone(170,120);$('answer').select();
+}
+function settle(status,answer=''){
+  const g=state.game;if(!g||g.phase!=='active')return;
+  g.phase='feedback';cancelAnimationFrame(g.frame);const correct=status==='correct',first=correct&&g.wrong===0;
+  g.answered++;if(correct){g.correct++;g.combo++;g.best=Math.max(g.combo,g.best);g.score+=100+Math.min(200,Math.floor(Math.max(0,g.deadline-performance.now())/100))+20*(g.combo-1);}else g.combo=0;
+  if(first){g.first++;if(g.mode==='review')state.review.delete(g.question.id);}else{state.review.add(g.question.id);g.missed.set(g.question.id,g.question);}
+  writeLocal('review',Array.from(state.review));
+  record(g,{id:g.question.id,revision:g.question.revision,answer,status,wrong:g.wrong,ms:Math.min(g.duration*1000,Math.max(0,performance.now()-g.started))});
+  $('combo').textContent=g.combo;$('score').textContent=g.score;$('answer').disabled=true;$('submit').disabled=true;$('skip').disabled=true;
+  $('feedback').className=correct?'good':'bad';$('feedback').textContent=(correct?'突破！ ':status==='timeout'?'TIME OVER — ':'パス — ')+'正解：'+g.question.answer+(g.question.explanation?'　'+g.question.explanation:'');
+  draw(correct?1:0,correct?'correct':'timeout');tone(correct?880:130,180);
+  const ended=(g.mode==='endless'&&!correct)||(g.mode!=='endless'&&g.answered>=g.total);
+  const advance=()=>{if(g.phase!=='feedback')return;clearTimeout(g.timerId);if(ended)finish();else nextQuestion();};
+  $('next').hidden=false;$('next').textContent=ended?'結果へ ↵':'次へ ↵';$('next').onclick=advance;$('next').focus();
+  if(correct){
+    const began=performance.now();
+    const animate=()=>{if(g.phase!=='feedback')return;const t=Math.min(1,(performance.now()-began)/650);draw(1-t,'correct');if(t<1)g.frame=requestAnimationFrame(animate);};
+    if($('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches)g.frame=requestAnimationFrame(animate);
+    g.timerId=setTimeout(advance,1500);
+  }
+}
+function metric(label,value){const div=document.createElement('div');div.className='stat';const small=document.createElement('small');small.textContent=label;const strong=document.createElement('strong');strong.textContent=value;div.append(small,strong);return div;}
+function rate(num,den){return den?Math.round(100*num/den)+'%':'—';}
+function finish(){
+  const g=state.game;if(!g||g.phase==='finished')return;
+  g.phase='finished';cancelAnimationFrame(g.frame);clearTimeout(g.timerId);
+  seal(g);
+  show('result');$('resultTitle').textContent=g.mode==='endless'?'ENDLESS / 記録 '+g.correct+'問':'MISSION COMPLETE';
+  $('metrics').replaceChildren(metric('解答数',g.answered),metric('初回正答率',rate(g.first,g.answered)),metric('正解数',g.correct),metric('最大コンボ',g.best),metric('スコア',g.score));
+  $('resultText').textContent=state.user.teacher?'教員の試遊は学習記録に保存されません。':'学習記録は自動送信されます。';
+  $('misses').replaceChildren();for(const q of g.missed.values()){const div=document.createElement('div');div.className='review-item';const b=document.createElement('b');b.textContent=q.answer;const p=document.createElement('p');p.textContent=q.question;const sm=document.createElement('small');sm.textContent=q.explanation;div.append(p,b,sm);$('misses').append(div);}if(!g.missed.size)$('misses').textContent='復習対象なし';
+  $('reviewNow').disabled=!g.missed.size;void flush();
+}
+function table(host,headers,rows){
+  const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');
+  headers.forEach(h=>{const th=document.createElement('th');th.textContent=h;tr.append(th);});head.append(tr);t.append(head);
+  const body=document.createElement('tbody');
+  for(const row of rows){const tr=document.createElement('tr');row.forEach(v=>{const td=document.createElement('td');if(v instanceof Node)td.append(v);else{td.textContent=String(v??'');if(String(v??'').length>22)td.className='wrap';}tr.append(td);});body.append(tr);}t.append(body);$(host).replaceChildren(t);if(!rows.length){const p=document.createElement('p');p.style.padding='12px';p.textContent='データがありません。';$(host).append(p);}
+}
+function action(label,fn){const b=document.createElement('button');b.textContent=label;b.addEventListener('click',fn);return b;}
+async function adminRefresh(){try{const data=await call('getTeacherData');state.admin=data;state.questions=data.questions;state.settings=data.settings;renderBank();renderRoster();Object.entries(data.settings).forEach(([k,v])=>$('settingsForm').elements[k].value=v);await dashboard();notice('管理データを更新しました。');}catch(e){error(e);}}
+let dashSeq=0;
+async function dashboard(){
+  const seq=++dashSeq;$('loadDash').disabled=true;
+  try{const data=await call('getDashboard',{days:Number($('days').value),className:$('classFilter').value,unit:$('unitFilter').value});if(seq!==dashSeq)return;
+    options($('classFilter'),data.classes,'全学級');options($('unitFilter'),data.availableUnits,'全単元');
+    const sum=data.students.reduce((a,s)=>({n:a.n+s.attempted,first:a.first+s.first,active:a.active+(s.attempted>0?1:0),today:a.today+s.today}),{n:0,first:0,active:0,today:0});
+    $('dashStats').replaceChildren(metric('演習した生徒',sum.active+' / '+data.students.length),metric('解答数',sum.n),metric('初回正答率',rate(sum.first,sum.n)),metric('本日の解答数',sum.today));
+    table('studentTable',['学級','氏名 / メール','演習回数','解答数','初回正答率','最終正答率','ENDLESS最高','最終演習'],data.students.map(s=>[s.className||'未登録',s.name?s.name+' / '+s.email:s.email,s.sessions,s.attempted,rate(s.first,s.attempted),rate(s.correct,s.attempted),s.endless,s.last||'未演習']));
+    table('unitTable',['単元','解答数','初回正答率','最終正答率'],data.units.map(u=>[u.unit,u.attempted,rate(u.first,u.attempted),rate(u.correct,u.attempted)]));
+    table('itemTable',['単元','問題','解答数','初回正答率','再解答回数'],data.items.map(q=>[q.unit,q.question,q.attempted,rate(q.first,q.attempted),q.wrong]));
+  }catch(e){error(e);}finally{if(seq===dashSeq)$('loadDash').disabled=false;}
+}
+function editQuestion(q){state.edit=q||null;const f=$('questionForm');f.reset();if(q){for(const key of ['grade','unit','difficulty','question','answer','explanation'])f.elements[key].value=q[key];f.elements.aliases.value=q.aliases.join('|');}f.elements.question.focus();}
+function renderBank(){const search=$('bankSearch').value.trim().toLowerCase();table('bankTable',['学年','単元','難易度','問題','正解','操作'],state.questions.filter(q=>[q.unit,q.question,q.answer].join(' ').toLowerCase().includes(search)).map(q=>{const div=document.createElement('div');div.className='row';div.append(action('編集',()=>editQuestion(q)),action('非公開',async()=>{if(!confirm('この問題を出題対象から外しますか？ 過去の記録は残ります。'))return;try{await call('archiveQuestion',q.id,q.revision);await adminRefresh();}catch(e){error(e);}}));return[q.grade,q.unit,q.difficulty,q.question,q.answer,div];}));}
+function renderRoster(){table('rosterTable',['学級','氏名','メール','操作'],(state.admin?.students||[]).map(s=>[s.className,s.name,s.email,action('編集',()=>{for(const k of ['email','name','className'])$('studentForm').elements[k].value=s[k];})]));}
+function formData(f){return Object.fromEntries(new FormData(f).entries());}
+function bindForm(id,fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button[type=submit],button.primary');b.disabled=true;error('');try{await fn(formData(e.currentTarget));}catch(err){error(err);}finally{b.disabled=false;}});}
+bindForm('questionForm',async values=>{if(state.edit)Object.assign(values,{id:state.edit.id,revision:state.edit.revision});await call('saveQuestion',values);editQuestion(null);await adminRefresh();notice('問題を保存しました。');});
+bindForm('studentForm',async values=>{await call('saveStudent',values);$('studentForm').reset();await adminRefresh();notice('名簿を更新しました。');});
+bindForm('settingsForm',async values=>{state.settings=await call('saveSettings',values);$('seconds').value=state.settings.seconds;$('count').value=state.settings.count;notice('演習設定を保存しました。');});
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+$$('[data-tab]').forEach(b=>b.onclick=()=>{$$('[data-tab]').forEach(x=>{x.setAttribute('aria-pressed',String(x===b));$(x.dataset.tab).hidden=x!==b;});});
+$('grade').onchange=updateUnits;['unit','difficulty','seconds'].forEach(id=>$(id).onchange=updatePool);
+$('start').onclick=start;$('submit').onclick=submit;$('skip').onclick=()=>settle(performance.now()>=state.game.deadline?'timeout':'skip');$('quit').onclick=()=>{if(confirm('演習を終了しますか？ 解答済みの記録は保存します。'))finish();};$('again').onclick=start;
+function home(){show('home');updateUnits();void flush();}
+$('homeBtn').onclick=home;$('resultHome').onclick=home;$('reviewNow').onclick=()=>{const g=state.game;state.review=new Set([...state.review,...g.missed.keys()]);writeLocal('review',Array.from(state.review));$('grade').value='';$('difficulty').value='';updateUnits();$('unit').value='';setMode('review');home();};
+$('adminBtn').onclick=()=>{show('admin');void adminRefresh();};$('refreshAdmin').onclick=adminRefresh;$('loadDash').onclick=dashboard;$('bankSearch').oninput=renderBank;$('newQuestion').onclick=()=>editQuestion(null);$('retrySave').onclick=flush;$('syncRetry').onclick=flush;$('reloadBtn').onclick=()=>location.reload();
+window.addEventListener('online',flush);window.addEventListener('beforeunload',e=>{if(state.queue.length||state.game?.phase==='active'||state.game?.phase==='feedback'){e.preventDefault();e.returnValue='';}});
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)$('motion').checked=false;
+boot();
+</script>
+</body>
+</html>
