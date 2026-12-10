@@ -4,7 +4,8 @@ const HEADERS = {
   Teachers: ['email'],
   Students: ['email','name','class'],
   Results: ['batchId','receivedAt','email','mode','sessionId','eventsJson'],
-  Settings: ['key','value']
+  Settings: ['key','value'],
+  QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8};
 function doGet() {
@@ -35,18 +36,19 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).forEach(name=>readSetupSheet_(db,name,true));
+      Object.keys(HEADERS).filter(name=>name!=='QuestionImages').forEach(name=>readSetupSheet_(db,name,true));
+      ensureImageSheet_(db);
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
     }
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS)
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      const source=old?readSetupSheet_(old,name,true):[HEADERS[name],...initial[name]];
+      const source=old?(name==='QuestionImages'?(readSetupSheet_(old,name,false).length?readSetupSheet_(old,name,false):[HEADERS[name]]):readSetupSheet_(old,name,true)):[HEADERS[name],...initial[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
         throw Error('移行先の「'+name+'」シートに異なるデータがあります。既存データを保護するため初期設定を中止しました。');
@@ -114,12 +116,67 @@ function identity_(db,requireTeacher){
 }
 function getBootstrap(){
   const db=db_(), user=identity_(db,false);
-  return {user,questions:questions_(db).filter(q=>q.active),settings:settings_(db)};
+  return {user,questions:activeQuestions_(db),settings:settings_(db)};
 }
 function question_(r){
   return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
 }
 function questions_(db){return rows_(db,'Questions').map(question_).filter(q=>q.id&&q.question&&q.answer);}
+// Separate image data keeps the question bank, results and dashboard lightweight.
+const IMAGE_MAX=240000, IMAGE_CHUNK=40000;
+function imageKey_(id,revision){return String(id)+':'+Number(revision);}
+function ensureImageSheet_(db){
+  const name='QuestionImages',width=HEADERS[name].length;
+  const s=db.getSheetByName(name)||db.insertSheet(name);
+  if(s.getLastRow()===0){
+    if(s.getMaxColumns()<width)s.insertColumnsAfter(s.getMaxColumns(),width-s.getMaxColumns());
+    s.getRange(1,1,1,width).setValues([HEADERS[name]]).setFontWeight('bold');s.setFrozenRows(1);
+  }else{
+    if(s.getLastColumn()>width||s.getMaxColumns()<width||!sameSetupRow_(s.getRange(1,1,1,width).getValues()[0],HEADERS[name]))throw Error('QuestionImages の列構成が異なります。');
+  }
+  return s;
+}
+function imageIndex_(db){
+  const s=db.getSheetByName('QuestionImages'),map=new Map();
+  if(s&&s.getLastRow()>1)s.getRange(2,1,s.getLastRow()-1,2).getValues().forEach((r,i)=>map.set(imageKey_(r[0],r[1]),i+2));
+  return {sheet:s,map};
+}
+function activeQuestions_(db){
+  const keys=imageIndex_(db).map;
+  return questions_(db).filter(q=>q.active).map(q=>({...q,hasImage:keys.has(imageKey_(q.id,q.revision))}));
+}
+function validateImage_(data){
+  if(data==='')return '';
+  if(typeof data!=='string'||data.length>IMAGE_MAX||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data))throw Error('画像形式または容量が不正です。PNG・JPEG・WebPのみ登録できます。');
+  const [prefix,b64]=data.split(',');
+  if(b64.length%4||!(prefix.includes('png')?b64.startsWith('iVBORw0KGgo'):prefix.includes('jpeg')?b64.startsWith('/9j/'):b64.startsWith('UklGR')))throw Error('画像データが不正です。');
+  return data;
+}
+function readImage_(index,id,revision){
+  const row=index.map.get(imageKey_(id,revision));
+  return row?index.sheet.getRange(row,3,1,6).getValues()[0].join(''):'';
+}
+function putImage_(db,id,revision,data){
+  if(!data){const index=imageIndex_(db),row=index.map.get(imageKey_(id,revision));if(row)index.sheet.deleteRow(row);return;}
+  const sheet=ensureImageSheet_(db),index=imageIndex_(db);
+  const parts=Array.from({length:6},(_,i)=>data.slice(i*IMAGE_CHUNK,(i+1)*IMAGE_CHUNK));
+  // A retry after an interrupted write replaces only the orphan for this revision.
+  const row=index.map.get(imageKey_(id,revision));
+  const values=[id,revision,...parts.map(cell_)];
+  if(row)sheet.getRange(row,1,1,8).setValues([values]);else sheet.appendRow(values);
+}
+function getQuestionImages(request){
+  const db=db_();identity_(db,false);
+  if(!Array.isArray(request)||request.length>12)throw Error('画像の取得件数が不正です。');
+  const allowed=new Set(questions_(db).map(q=>imageKey_(q.id,q.revision))),index=imageIndex_(db),result={};
+  for(const item of request){
+    const key=imageKey_(item?.id,item?.revision);
+    if(!allowed.has(key))throw Error('問題が見つかりません。');
+    const data=readImage_(index,item.id,item.revision);
+    if(data)result[key]=validateImage_(data);
+  }
+  return result;
+}
 function settings_(db){
   const s=Object.assign({},DEFAULTS);
   rows_(db,'Settings').forEach(r=>{if(Object.prototype.hasOwnProperty.call(s,r[0])&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
@@ -149,7 +206,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  return {questions:questions_(db).filter(q=>q.active),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
+  return {questions:activeQuestions_(db),settings:settings_(db),students:rows_(db,'Students').map(r=>({email:String(r[0]),name:String(r[1]),className:String(r[2])}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
@@ -157,6 +214,8 @@ function saveQuestion(input){
   const q={grade:Number(input.grade),unit:plain_(input.unit,60,true),difficulty:Number(input.difficulty),question:plain_(input.question,600,true),answer:plain_(input.answer,100,true),aliases:plain_(input.aliases||'',500,false),explanation:plain_(input.explanation||'',600,false)};
   if(![1,2,3].includes(q.grade)||![1,2,3].includes(q.difficulty))throw Error('学年・難易度は1〜3です。');
   if(q.aliases.split('|').some(a=>a.length>100))throw Error('別解は1件100文字以下にしてください。');
+  const suppliedImage=Object.prototype.hasOwnProperty.call(input,'imageData');
+  const image=suppliedImage?validateImage_(input.imageData):null;
   return withLock_(()=>{
     const s=db.getSheetByName('Questions'), rows=rows_(db,'Questions');
     const id=input.id?plain_(input.id,80,true):Utilities.getUuid();
@@ -166,6 +225,8 @@ function saveQuestion(input){
       if(oldIndex<0||Number(rows[oldIndex][1])!==Number(input.revision))throw Error('他の教員が更新しました。再読み込みしてください。');
       rev=Number(rows[oldIndex][1])+1;
     }
+    const data=suppliedImage?image:(oldIndex>=0?readImage_(imageIndex_(db),id,rev-1):'');
+    putImage_(db,id,rev,data);
     s.appendRow([id,rev,q.grade,cell_(q.unit),q.difficulty,cell_(q.question),cell_(q.answer),cell_(q.aliases),cell_(q.explanation),true]);
     if(oldIndex>=0)s.getRange(oldIndex+2,10).setValue(false);
     return {id,revision:rev};
