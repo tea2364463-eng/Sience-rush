@@ -5,10 +5,10 @@ const clone=rows=>rows.map(row=>row.slice());
 function sheet(initial=[]){
   let rows=clone(initial),maxRows=2,maxCols=2;
   maxRows=Math.max(maxRows,rows.length);maxCols=Math.max(maxCols,...rows.map(r=>r.length));
-  return {rows,getLastRow:()=>rows.length,getLastColumn:()=>Math.max(0,...rows.map(r=>r.length)),getMaxRows:()=>maxRows,getMaxColumns:()=>maxCols,
+  return {rows,appendRow:r=>rows.push(r.slice()),deleteRow:n=>rows.splice(n-1,1),getLastRow:()=>rows.length,getLastColumn:()=>Math.max(0,...rows.map(r=>r.length)),getMaxRows:()=>maxRows,getMaxColumns:()=>maxCols,
     insertRowsAfter:(_,n)=>maxRows+=n,insertColumnsAfter:(_,n)=>maxCols+=n,setFrozenRows(){},
     getRange:(r,c,n,w)=>({getValues:()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>rows[r+i-1]?.[c+j-1]??'')),
-      setValues:values=>values.forEach((row,i)=>{rows[r+i-1]??=[];row.forEach((v,j)=>rows[r+i-1][c+j-1]=typeof v==='string'&&v.startsWith("'")?v.slice(1):v);}),setFontWeight(){}})};
+      setValues:values=>values.forEach((row,i)=>{rows[r+i-1]??=[];row.forEach((v,j)=>rows[r+i-1][c+j-1]=typeof v==='string'&&v.startsWith("'")?v.slice(1):v);}),setValue:v=>{rows[r-1]??=[];rows[r-1][c-1]=v;},setFontWeight(){}})};
 }
 function db(id,contents={}){
   const sheets=Object.fromEntries(Object.entries(contents).map(([name,data])=>[name,sheet(data)]));
@@ -20,8 +20,8 @@ function harness(target,old=null){
   let active=teacher;
   const context=vm.createContext({Date,console:{log(){}},Session:{getActiveUser:()=>({getEmail:()=>active}),getEffectiveUser:()=>({getEmail:()=>teacher})},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperties:v=>Object.assign(props,v)})},
-    SpreadsheetApp:{getActiveSpreadsheet:()=>target,openById:id=>{assert.equal(id,oldId);assert.ok(old);return old;},flush(){}},
-    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
+    SpreadsheetApp:{getActiveSpreadsheet:()=>target,openById:id=>{if(target&&id===target.getId())return target;assert.equal(id,oldId);assert.ok(old);return old;},flush(){}},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},Utilities:{getUuid:()=>"new-image-question"}});
   vm.runInContext(read('Code.gs')+'\n'+read('Seed.gs'),context);
   return {props,run:s=>vm.runInContext(s,context),caller:v=>active=v};
 }
@@ -47,3 +47,31 @@ const conflicting=db(targetId,{Students:[data.Students[0],['unrelated','name','c
 const c=harness(conflicting,old);assert.throws(()=>c.run('setup()'),/異なるデータ/);assert.equal(c.props.DB_ID,oldId);assert.equal(Object.keys(conflicting.sheets).length,1);
 const unbound=harness(null,old);assert.throws(()=>unbound.run('setup()'),/紐付け先/);assert.equal(unbound.props.DB_ID,oldId);
 console.log('PASS: bound setup, idempotency, migration, resume, date and literal text, conflicts, authorization, unbound');
+
+// Existing installations can upgrade without losing their five original sheets.
+const legacy=Object.fromEntries(Object.entries(data).filter(([key])=>key!=='QuestionImages'));
+const legacyDb=db(oldId,legacy),upgraded=db(targetId);
+const u=harness(upgraded,legacyDb);u.run('setup()');assert.equal(upgraded.sheets.QuestionImages.rows.length,1);
+const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXxkAAAAASUVORK5CYII=';
+const payload={grade:2,unit:'気象',difficulty:1,question:'図の名称は？',answer:'露点',aliases:'ろてん',explanation:'解説',imageData:image};
+const save=p=>u.run('saveQuestion('+JSON.stringify(p)+')');
+const first=save(payload);
+assert.equal(first.revision,1);
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").hasImage'),true);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question",revision:1}])["new-image-question:1"]'),image);
+const {imageData,...textOnly}=payload;
+const latest=save({...textOnly,id:first.id,revision:1});assert.equal(latest.revision,2);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question",revision:2}])["new-image-question:2"]'),image);
+save({...textOnly,id:first.id,revision:2,imageData:''});
+assert.equal(u.run('getBootstrap().questions.find(q=>q.id==="new-image-question").hasImage'),false);
+assert.equal(u.run('getQuestionImages([{id:"new-image-question",revision:1}])["new-image-question:1"]'),image);
+assert.throws(()=>save({...payload,imageData:'data:image/svg+xml;base64,AAAA'}),/画像形式/);
+assert.throws(()=>u.run('validateImage_("data:image/png;base64,AAAA")'),/画像データ/);
+const long='data:image/png;base64,iVBORw0KGgoA'+'A'.repeat(80000);
+u.run('putImage_({getSheetByName:n=>null}, "x", 1, "")');
+// A long payload crosses the 40k sheet-cell boundary; round trip preserves it.
+save({...payload,id:first.id,revision:3,imageData:long});
+assert.equal(u.run('getQuestionImages([{id:"new-image-question",revision:4}])["new-image-question:4"]'),long);
+u.caller('student@school.example');assert.throws(()=>save(payload),/教員専用/);
+u.caller('other@outside.example');assert.throws(()=>u.run('getQuestionImages([{id:"new-image-question",revision:1}])'),/学校アカウント/);
+console.log('PASS: image upgrade, upload, revision preservation, deletion, validation, chunking and access control');
