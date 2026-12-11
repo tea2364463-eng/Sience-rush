@@ -104,7 +104,29 @@ body[data-screen=admin] #notice,body[data-screen=admin] #error{font-size:.84rem;
 #admin:not([hidden]){display:flex;flex-direction:column;min-height:0;gap:5px;margin-top:0;overflow:hidden}
 .admin-nav{display:flex;gap:5px;align-items:center;overflow-x:auto;flex-shrink:0;padding:2px 0}
 .admin-nav button{padding:6px 11px;font-size:.84rem}
-#admin>div[data-admin-panel]{flex:1;min-height:0;overflow:auto;padding:10px;gap:9px}
+#admin>div[data-admin-panel]{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow:auto;padding:10px;gap:9px}
+#admin>div[data-admin-panel]>*,#classroom>*,#classroom .stack>*{flex-shrink:0}
+#admin .table-wrap{flex-shrink:0}
+#dashboard .dash-filters{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#dashboard .dash-filters label{flex:1 1 120px;min-width:0;max-width:250px}
+#dashboard .dash-filters select{width:100%}
+#dashboard .dash-filters button{align-self:end}
+#dashboard #dashStats{grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:6px}
+.dashboard-subnav{display:flex;gap:5px;overflow-x:auto;flex-shrink:0}
+.dashboard-subnav button{padding:6px 11px;font-size:.84rem}
+#dashboard .dashboard-pane{display:flex;flex-direction:column;gap:5px;flex:1 0 auto;min-height:260px}
+#dashboard .dashboard-pane .table-wrap{flex:1 0 auto;min-height:240px;max-height:none;overflow:auto}
+@media(min-height:520px){#dashboard .dashboard-pane{flex:1 0 260px}#dashboard .dashboard-pane .table-wrap{flex:1 1 0;min-height:240px}}
+#classroom #config,#classroom #assignments{display:flex;flex-direction:column;flex-shrink:0}
+#classroom .class-subnav{order:-1}
+#goTimeSettings{border-color:#55e0c2;color:var(--accent)}
+#goTimeSettings[aria-pressed=true]{background:#153a40}
+#config .settings-section{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#config .settings-section .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#config .settings-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+#config .settings-actions .primary{width:auto}
+@media(max-width:600px){#dashboard .dash-filters label{flex:1 1 110px}#dashboard .dashboard-pane{min-height:280px}}
+
 #admin .stat{padding:8px 10px}#admin .stat strong{font-size:1.25rem}
 #admin .table-wrap{max-height:calc(100dvh - 150px)}
 #admin table td,#admin table th{padding:7px 9px;font-size:.85rem}
@@ -188,12 +210,14 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div class="panel stack"><h3>復習が必要な問題</h3><div id="misses"></div></div>
 </section>
 <section id="admin" class="page stack" hidden>
-<div class="tabs admin-nav"><button data-tab="dashboard" aria-pressed="true">ダッシュボード</button><button data-tab="logs" aria-pressed="false">学習ログ</button><button data-tab="classroom" aria-pressed="false">授業コントロール</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button><button id="openPreview">生徒画面プレビュー</button><button id="refreshAdmin">更新</button></div>
+<div class="tabs admin-nav"><button data-tab="dashboard" aria-pressed="true">ダッシュボード</button><button id="goTimeSettings" type="button" aria-pressed="false">解答時間・モード設定</button><button data-tab="logs" aria-pressed="false">学習ログ</button><button data-tab="classroom" aria-pressed="false">授業コントロール</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button><button id="openPreview">生徒画面プレビュー</button><button id="refreshAdmin">更新</button></div>
 <div id="dashboard" data-admin-panel class="panel stack">
-<div class="grid"><label>対象期間<select id="days"><option value="7">過去7日</option><option value="30" selected>過去30日</option><option value="90">過去90日</option><option value="365">過去1年</option><option value="0">全期間</option></select></label><label>学級<select id="classFilter"><option value="">全学級</option></select></label><label>単元<select id="unitFilter"><option value="">全単元</option></select></label><label>授業セット<select id="assignmentFilter"><option value="">すべて</option></select></label></div>
-<button id="loadDash">集計を更新</button><div id="dashStats" class="grid"></div>
-<h3>生徒別学習状況</h3><small>名簿シートの登録順に表示します（未演習の生徒も含む）。未登録者は末尾に表示します。</small><div id="studentTable" class="table-wrap"></div>
-<h3>単元別</h3><div id="unitTable" class="table-wrap"></div><h3>つまずきの多い問題（初回正答率の低い順）</h3><div id="itemTable" class="table-wrap"></div>
+<div class="dash-filters"><label>対象期間<select id="days"><option value="7">過去7日</option><option value="30" selected>過去30日</option><option value="90">過去90日</option><option value="365">過去1年</option><option value="0">全期間</option></select></label><label>学級<select id="classFilter"><option value="">全学級</option></select></label><label>単元<select id="unitFilter"><option value="">全単元</option></select></label><label>授業セット<select id="assignmentFilter"><option value="">すべて</option></select></label><button id="loadDash">集計を更新</button></div>
+<div id="dashStats" class="grid"></div>
+<div class="tabs dashboard-subnav"><button type="button" data-dash-tab="dashStudents" aria-pressed="true">生徒別</button><button type="button" data-dash-tab="dashUnits" aria-pressed="false">単元別</button><button type="button" data-dash-tab="dashItems" aria-pressed="false">問題別・つまずき</button></div>
+<div id="dashStudents" class="dashboard-pane"><div class="row between"><h3>生徒別学習状況</h3><small>名簿順・未演習者を含む</small></div><div id="studentTable" class="table-wrap"></div></div>
+<div id="dashUnits" class="dashboard-pane" hidden><h3>単元別学習状況</h3><div id="unitTable" class="table-wrap"></div></div>
+<div id="dashItems" class="dashboard-pane" hidden><h3>つまずきの多い問題（初回正答率の低い順）</h3><div id="itemTable" class="table-wrap"></div></div>
 </div>
 <div id="logs" data-admin-panel class="panel stack" hidden>
 <div class="log-toolbar"><label>生徒<select id="logStudent"></select></label><label>期間<select id="logDays"><option value="7">7日</option><option value="30" selected>30日</option><option value="90">90日</option><option value="365">1年</option><option value="0">全期間</option></select></label><label>モード<select id="logMode"><option value="">すべて</option><option value="normal">通常演習</option><option value="endless">ENDLESS</option><option value="review">復習</option><option value="practice">練習</option><option value="dungeon">ダンジョン</option></select></label><button id="loadLogs">表示</button></div>
@@ -208,9 +232,8 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <label>問題を検索<input id="bankSearch" placeholder="単元・問題文・答え"></label><div id="bankTable" class="table-wrap"></div>
 </div>
 <div id="classroom" data-admin-panel class="panel stack" hidden>
-<div class="class-summary" id="classSummary"></div>
-<div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">モード・時間設定</button></div>
-<div id="classOverview" class="stack"><div id="globalPlayClass" class="row between"></div><h3>保存済み授業セット</h3><div id="classSetTable" class="table-wrap"></div><h3>授業プリセット</h3><div class="row"><input id="presetName" maxlength="100" placeholder="プリセット名"><button id="savePreset">現在の公開条件を保存</button></div><small>現在保存済みのモード・時間設定と公開セットを保存します。個別・全体のプレイ禁止は変更しません。問題セットは保存済みセットへの参照です。</small><div id="presetTable" class="table-wrap"></div></div>
+<div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">解答時間・モード設定</button></div>
+<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><div class="row"><button id="overviewTimeSettings" type="button">解答時間・モードを変更</button></div><div id="globalPlayClass" class="row between"></div><h3>保存済み授業セット</h3><div id="classSetTable" class="table-wrap"></div><h3>授業プリセット</h3><div class="row"><input id="presetName" maxlength="100" placeholder="プリセット名"><button id="savePreset">現在の公開条件を保存</button></div><small>現在保存済みのモード・時間設定と公開セットを保存します。個別・全体のプレイ禁止は変更しません。問題セットは保存済みセットへの参照です。</small><div id="presetTable" class="table-wrap"></div></div>
 <div id="assignments" class="panel stack" hidden>
 <h3>授業用の問題セット</h3><p class="muted">授業で扱った問題を選んで保存。公開すると生徒のホームに表示されます。現在公開できるセットは全学級共通で1件です。名前を入力せず「公開する」を押すと、セット名が自動で付きます。公開方法は下の選択欄で指定します。</p>
 <div class="row"><label style="flex:1">保存済みセット<select id="assignmentSelect"><option value="">新規セット</option></select></label><button id="newAssignment">新規セット</button><button id="pauseAssignment">公開停止</button></div>
@@ -226,18 +249,18 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div class="row between"><strong id="assignmentCount">0問選択</strong><small id="assignmentVisibleCount"></small></div><div id="assignmentQuestions" class="assignment-list"></div>
 <div class="row"><button class="primary" type="submit" id="saveAssignmentButton">非公開で保存</button><button type="button" id="publishSelected">公開する</button><span id="assignmentStatus" class="muted"></span></div></form>
 </div>
-<div id="config" class="panel stack" hidden><h3>演習設定</h3><form id="settingsForm" class="stack"><div class="grid"><label>制限時間の設定方式<select name="timePolicy" id="timePolicy"><option value="free">自由設定（生徒が変更可能）</option><option value="fixed">固定設定（教員指定）</option><option value="range">範囲指定（下限〜上限）</option></select></label><label id="minStartLabel" hidden>開始秒数の下限<input name="minStart" type="number" min="5" max="120" value="5" required></label><label id="maxStartLabel" hidden>開始秒数の上限<input name="maxStart" type="number" min="5" max="120" value="120" required></label><label>開始秒数（既定値・固定値）<input name="seconds" type="number" min="5" max="120" required></label><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div><div class="stack"><h3>生徒が利用できる演習モード</h3><small>チェックが入っているモードだけ利用できます。教員の試遊は全モード可能です。</small><div class="mode-policy-grid">
+<div id="config" class="panel stack" hidden><h3>解答時間・モード設定</h3><small>1問あたりの開始制限時間をここで変更します。保存後、次の演習開始時から生徒に適用されます。</small><form id="settingsForm" class="stack"><div class="settings-section"><h3>解答時間</h3><div class="grid"><label>制限時間の設定方式<select name="timePolicy" id="timePolicy"><option value="free">自由設定（生徒が変更可能）</option><option value="fixed">固定設定（教員指定）</option><option value="range">範囲指定（下限〜上限）</option></select></label><label id="minStartLabel" hidden>開始秒数の下限<input name="minStart" type="number" min="5" max="120" value="5" required></label><label id="maxStartLabel" hidden>開始秒数の上限<input name="maxStart" type="number" min="5" max="120" value="120" required></label><label>1問あたりの開始制限時間（秒）<input name="seconds" type="number" min="5" max="120" required></label></div><small id="timePolicyDescription">自由設定では、生徒が5〜120秒の範囲で変更できます。練習は時間無制限、ENDLESS・ダンジョンは従来通り時間が短縮されます。</small></div><div class="settings-section"><h3>問題数・時間短縮</h3><div class="grid"><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div></div><div class="settings-section"><h3>生徒が利用できる演習モード</h3><small>チェックが入っているモードだけ利用できます。教員の試遊は全モード可能です。</small><div class="mode-policy-grid">
 <label class="check"><input type="checkbox" data-mode-policy="normal" checked>通常演習</label>
 <label class="check"><input type="checkbox" data-mode-policy="endless" checked>ENDLESS</label>
 <label class="check"><input type="checkbox" data-mode-policy="review" checked>復習</label>
 <label class="check"><input type="checkbox" data-mode-policy="practice" checked>練習</label>
 <label class="check"><input type="checkbox" data-mode-policy="dungeon" checked>ダンジョン</label>
-</div><div class="row"><button type="button" id="allowAllModes">すべて許可</button><button type="button" id="denyAllModes">すべて禁止</button></div></div><small id="timePolicyDescription">自由設定では、生徒が5〜120秒の範囲で変更できます。練習は時間無制限、ENDLESS・ダンジョンは従来通り時間が短縮されます。</small><button class="primary">演習設定を保存</button></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
+</div><div class="row"><button type="button" id="allowAllModes">すべて許可</button><button type="button" id="denyAllModes">すべて禁止</button></div></div><div class="settings-actions"><button class="primary" type="submit">解答時間・モード設定を保存</button></div></form><small>教員アカウントの追加は管理スプレッドシートのTeachersシートで行います。</small></div>
 </div>
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.0</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.1</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -948,9 +971,14 @@ bindForm('assignmentForm',async values=>{if(state.assignment?.id===editingAssign
 bindForm('studentForm',async values=>{await call('saveStudent',values);$('studentForm').reset();await adminRefresh();notice('名簿を更新しました。');});
 bindForm('settingsForm',async values=>{values.allowedModes=$$('[data-mode-policy]').filter(b=>b.checked).map(b=>b.dataset.modePolicy).join(',');state.settings=await call('saveSettings',values);$('seconds').value=state.settings.seconds;$('count').value=state.settings.count;applyTimePolicy(true);updateTimePolicyEditor();renderModePolicyEditor();updatePool();renderClassroom();notice('演習設定を保存しました。');});
 $$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
-function openAdminTab(id){$$('[data-tab]').forEach(x=>{const active=x.dataset.tab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.tab).hidden=!active;});}
-function openClassTab(id){$$('[data-class-tab]').forEach(x=>{const active=x.dataset.classTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.classTab).hidden=!active;});}
-$$('[data-tab]').forEach(b=>b.onclick=()=>{openAdminTab(b.dataset.tab);if(b.dataset.tab==='logs'&&!$('logStudent').value)renderLogStudents();});
+function updateTimeShortcut(){const active=!$('classroom').hidden&&!$('config').hidden;$('goTimeSettings').setAttribute('aria-pressed',String(active));}
+function openAdminTab(id){$$('[data-tab]').forEach(x=>{const active=x.dataset.tab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.tab).hidden=!active;});$(id).scrollTop=0;updateTimeShortcut();}
+function openClassTab(id){$$('[data-class-tab]').forEach(x=>{const active=x.dataset.classTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.classTab).hidden=!active;});$('classroom').scrollTop=0;updateTimeShortcut();}
+function openDashboardTab(id){$$('[data-dash-tab]').forEach(x=>{const active=x.dataset.dashTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.dashTab).hidden=!active;});$('dashboard').scrollTop=0;}
+function openTimeSettings(){openAdminTab('classroom');openClassTab('config');}
+$('goTimeSettings').onclick=openTimeSettings;$('overviewTimeSettings').onclick=openTimeSettings;
+$$('[data-dash-tab]').forEach(b=>b.onclick=()=>openDashboardTab(b.dataset.dashTab));
+$$('[data-tab]').forEach(b=>b.onclick=()=>{openAdminTab(b.dataset.tab);if(b.dataset.tab==='classroom')openClassTab('classOverview');if(b.dataset.tab==='logs'&&!$('logStudent').value)renderLogStudents();});
 $$('[data-class-tab]').forEach(b=>b.onclick=()=>openClassTab(b.dataset.classTab));
 $('timePolicy').onchange=updateTimePolicyEditor;$('allowAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=true);$('denyAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=false);
 $('grade').onchange=updateUnits;['unit','difficulty','seconds'].forEach(id=>$(id).onchange=updatePool);
