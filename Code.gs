@@ -8,7 +8,9 @@ const HEADERS = {
   QuestionImages: ['id','revision','part1','part2','part3','part4','part5','part6'],
   Assignments: ['id','title','questionIds','active','required'],
   QuestionChoices: ['id','revision','choiceId','text','correct'],
-  PlayRestrictions: ['email','blocked']
+  PlayRestrictions: ['email','blocked'],
+  SessionLogs: ['key','email','sessionId','mode','startedAt','endedAt','receivedAt','assignmentId','assignmentTitle','base','reason'],
+  LessonPresets: ['id','title','assignmentId','required','settingsJson']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8,timePolicy:'free',minStart:5,maxStart:120,allowedModes:'normal,endless,review,practice,dungeon'};
 function doGet() {
@@ -40,19 +42,19 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
-      ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);ensurePlayRestrictionSheet_(db);
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);ensurePlayRestrictionSheet_(db);ensureOptionalSheet_(db,'SessionLogs');ensureOptionalSheet_(db,'LessonPresets');
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
     }
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[],SessionLogs:[],LessonPresets:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions'].includes(name)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets'].includes(name)):[HEADERS[name],...initial[name]];
       if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){
@@ -119,6 +121,13 @@ function identity_(db,requireTeacher){
   if(requireTeacher&&!teacher) throw Error('教員専用機能です。');
   return {email,teacher};
 }
+function ensureOptionalSheet_(db,name){
+  const width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
+  if(s.getLastRow()===0){if(s.getMaxColumns()<width)s.insertColumnsAfter(s.getMaxColumns(),width-s.getMaxColumns());const h=s.getRange(1,1,1,width);h.setValues([HEADERS[name]]);h.setFontWeight('bold');s.setFrozenRows(1);}
+  else if(s.getLastColumn()>width||s.getMaxColumns()<width||!sameSetupRow_(s.getRange(1,1,1,width).getValues()[0],HEADERS[name]))throw Error(name+' の列構成が異なります。');
+  return s;
+}
+function optionalRows_(db,name){return db.getSheetByName(name)?rows_(db,name):[];}
 function playRestrictions_(db){
   const sheet=db.getSheetByName('PlayRestrictions'),map=new Map();
   if(sheet&&sheet.getLastRow()>1)for(const r of rows_(db,'PlayRestrictions')){
@@ -168,6 +177,15 @@ function getBootstrap(){
   let questions=activeQuestions_(db);const assignment=activeAssignment_(db,questions);
   if(assignment?.required&&!user.teacher){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
   return {user,questions,assignment,settings:settings_(db),playBlocked:false};
+}
+function getStudentPreview(email){
+  const db=db_();identity_(db,true);email=String(email||'').trim().toLowerCase();
+  const student=email?rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email):null;
+  if(email&&!student)throw Error('名簿の生徒を選択してください。');
+  const restrictions=playRestrictions_(db),playBlocked=restrictions.get(ALL_PLAY_KEY)===true||(email&&restrictions.get(email)===true);
+  let questions=playBlocked?[]:activeQuestions_(db),assignment=playBlocked?null:activeAssignment_(db,questions);
+  if(assignment?.required){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
+  return {questions,assignment,settings:settings_(db),playBlocked:!!playBlocked,previewName:student?String(student[1]):'標準の生徒'};
 }
 function question_(r){
   return {id:String(r[0]),revision:Number(r[1]),grade:Number(r[2]),unit:String(r[3]),difficulty:Number(r[4]),question:String(r[5]),answer:String(r[6]),aliases:String(r[7]||'').split('|').map(x=>x.trim()).filter(Boolean),explanation:String(r[8]||''),active:r[9]===true||String(r[9]).toUpperCase()==='TRUE'};
@@ -312,6 +330,28 @@ function pauseAssignment(){
   const db=db_();identity_(db,true);
   return withLock_(()=>{const s=db.getSheetByName('Assignments'),all=assignments_(db);if(s&&all.length)s.getRange(2,4,all.length,1).setValues(all.map(()=>[false]));return true;});
 }
+function publishAssignment_(db,id,required){
+  const all=assignments_(db),selected=id?all.find(a=>a.id===id):null;
+  if(id&&!selected)throw Error('指定セットが見つかりません。');
+  if(selected){
+    const available=new Set(questions_(db).filter(q=>q.active).map(q=>q.id));
+    if(!selected.questionIds.length||selected.questionIds.some(q=>!available.has(q)))throw Error('非公開の問題が含まれています。セットを編集してください。');
+  }
+  if(all.length){const s=db.getSheetByName('Assignments');s.getRange(2,4,all.length,2).setValues(all.map(a=>[a.id===id,a.id===id?required:a.required]));}
+}
+function publishAssignment(id,required){const db=db_();identity_(db,true);if(typeof required!=='boolean')throw Error('公開方法を確認してください。');return withLock_(()=>{publishAssignment_(db,plain_(id,80,true),required);return true;});}
+function lessonPresets_(db){return optionalRows_(db,'LessonPresets').map(r=>({id:String(r[0]),title:String(r[1]),assignmentId:String(r[2]||''),required:r[3]===true||String(r[3]).toUpperCase()==='TRUE',settings:validateSettings_(JSON.parse(String(r[4])))}));}
+function saveLessonPreset(title){
+  const db=db_();identity_(db,true);title=plain_(title,100,true);
+  return withLock_(()=>{const list=lessonPresets_(db);if(list.length>=100)throw Error('プリセットは100件までです。');if(list.some(p=>p.title===title))throw Error('同じ名前のプリセットがあります。別名を指定してください。');
+    const a=assignments_(db).find(x=>x.active),settings=settings_(db),id=Utilities.getUuid(),s=ensureOptionalSheet_(db,'LessonPresets');
+    s.appendRow([id,cell_(title),a?.id||'',!!a?.required,JSON.stringify(settings)]);return {id};});
+}
+function applyLessonPreset(id){
+  const db=db_();identity_(db,true);id=plain_(id,80,true);
+  return withLock_(()=>{const preset=lessonPresets_(db).find(p=>p.id===id);if(!preset)throw Error('プリセットが見つかりません。');
+    const settings=validateSettings_(preset.settings);publishAssignment_(db,preset.assignmentId,preset.required);writeSettings_(db,settings);return true;});
+}
 function settings_(db){
   const s=Object.assign({},DEFAULTS);
   rows_(db,'Settings').forEach(r=>{if(!Object.prototype.hasOwnProperty.call(s,r[0]))return;if(r[0]==='timePolicy'||r[0]==='allowedModes')s[r[0]]=String(r[1]??'');else if(String(r[1]).trim()!==''&&Number.isFinite(Number(r[1])))s[r[0]]=Number(r[1]);});
@@ -349,7 +389,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  const questions=activeQuestions_(db),restrictions=playRestrictions_(db);return {questions,allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
+  const questions=activeQuestions_(db),restrictions=playRestrictions_(db);return {questions,presets:lessonPresets_(db),allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
@@ -386,10 +426,8 @@ function archiveQuestion(id,revision){
     return true;
   });
 }
-function saveSettings(s){
-  const db=db_();identity_(db,true);const v=validateSettings_(s);
-  return withLock_(()=>{const sheet=db.getSheetByName('Settings'),rows=Object.entries(v);if(sheet.getMaxRows()<rows.length+1)sheet.insertRowsAfter(sheet.getMaxRows(),rows.length+1-sheet.getMaxRows());sheet.getRange(2,1,rows.length,2).setValues(rows);return v;});
-}
+function writeSettings_(db,v){const sheet=db.getSheetByName('Settings'),rows=Object.entries(v);if(sheet.getMaxRows()<rows.length+1)sheet.insertRowsAfter(sheet.getMaxRows(),rows.length+1-sheet.getMaxRows());sheet.getRange(2,1,rows.length,2).setValues(rows);return v;}
+function saveSettings(s){const db=db_();identity_(db,true);const v=validateSettings_(s);return withLock_(()=>writeSettings_(db,v));}
 function saveStudent(input){
   const db=db_();identity_(db,true);
   const email=plain_(String(input.email||'').toLowerCase(),254,true);
@@ -407,8 +445,9 @@ function saveBatch(batch){
   if(user.teacher)return {saved:false,practice:true};
   const id=plain_(batch.id,100,true),session=plain_(batch.sessionId,100,true);
   if(!/^[a-zA-Z0-9-]+$/.test(id)||!/^[a-zA-Z0-9-]+$/.test(session)||!['normal','endless','review','practice','dungeon'].includes(batch.mode))throw Error('不正な記録形式です。');
-  if(!Array.isArray(batch.events)||!batch.events.length||batch.events.length>20)throw Error('記録件数が不正です。');
-  const map=new Map(questions_(db).map(q=>[q.id+':'+q.revision,q]));
+  const summary=batch.summary?validateSessionSummary_(batch.summary):null;
+  if(!Array.isArray(batch.events)||(!batch.events.length&&!summary)||batch.events.length>20)throw Error('記録件数が不正です。');
+  const map=new Map(batch.events.length?questions_(db).map(q=>[q.id+':'+q.revision,q]):[]);
   const assignmentId=batch.assignmentId?plain_(batch.assignmentId,80,true):'';
   const events=batch.events.map(e=>{
     const q=map.get(String(e.id)+':'+Number(e.revision));if(!q)throw Error('問題の履歴が見つかりません。');
@@ -419,11 +458,17 @@ function saveBatch(batch){
     const wrong=Number(e.wrong),ms=Number(e.ms);
     if(!Number.isInteger(wrong)||wrong<0||wrong>1000||!Number.isFinite(ms)||ms<0||ms>180000)throw Error('記録値が不正です。');
     const result={id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status,assignmentId};
+    if(e.seq!==undefined){
+      const seq=Number(e.seq);if(!Number.isInteger(seq)||seq<1||seq>1000000)throw Error('出題順が不正です。');
+      const display=value=>q.choices?.length?(q.choices.find(c=>c.id===value)?.text||('画像選択肢 '+value)):value;
+      const wrongAnswers=Array.isArray(e.wrongAnswers)?e.wrongAnswers.slice(0,5).map(v=>display(plain_(v,100,false))):[];
+      Object.assign(result,{seq,answeredAt:validLogTime_(e.answeredAt),answer:answer?display(answer):'',correctAnswer:q.choices?.length?display(q.choices.find(c=>c.correct)?.id||''):q.answer,wrongAnswers});
+    }
     if(e.duration!==undefined){
       const seconds=Number(e.duration),combo=Number(e.combo),boss=Number(e.bossDefeated??0);
       if(!Number.isInteger(seconds)||(batch.mode==='practice'?seconds!==0:seconds<3||seconds>120)||!Number.isInteger(combo)||combo<0||combo>1000000||(!correct||wrong>0)&&combo!==0||!Number.isInteger(boss)||boss<0||boss>3||(boss>0&&(batch.mode!=='dungeon'||!correct)))throw Error('スコア記録が不正です。');
       const base=scoreEvent_(correct,wrong,combo,ms,seconds),bonus=[0,300,600,1000][boss];
-      Object.assign(result,{score:base+bonus,combo,bossDefeated:boss,clear:correct&&batch.mode==='normal'&&e.clear===true});
+      Object.assign(result,{score:base+bonus,combo,bossDefeated:boss,duration:seconds,clear:correct&&batch.mode==='normal'&&e.clear===true});
     }
     return result;
   });
@@ -431,9 +476,22 @@ function saveBatch(batch){
   return withLock_(()=>{
     const s=db.getSheetByName('Results'), key=user.email+'|'+id;
     const found=s.getLastRow()>1&&s.getRange(2,1,s.getLastRow()-1,1).createTextFinder(key).matchEntireCell(true).findNext();
-    if(!found)s.appendRow([cell_(key),new Date(),cell_(user.email),batch.mode,session,json]);
+    if(!found&&events.length)s.appendRow([cell_(key),new Date(),cell_(user.email),batch.mode,session,json]);
+    if(summary){
+      const logs=ensureOptionalSheet_(db,'SessionLogs'),sessionKey=user.email+'|'+session;
+      const previous=logs.getLastRow()>1&&logs.getRange(2,1,logs.getLastRow()-1,1).createTextFinder(sessionKey).matchEntireCell(true).findNext();
+      const row=[cell_(sessionKey),cell_(user.email),session,batch.mode,summary.startedAt??'',summary.endedAt??'',new Date(),cell_(assignmentId),cell_(summary.assignmentTitle),summary.base,summary.reason];
+      if(!previous)logs.appendRow(row); // duplicate delivery leaves original terminal metadata intact
+    }
     return {saved:true};
   });
+}
+function validLogTime_(value){const n=Number(value);return Number.isFinite(n)&&n>=Date.UTC(2020,0,1)&&n<=Date.now()+86400000?Math.round(n):null;}
+function validateSessionSummary_(summary){
+  let startedAt=validLogTime_(summary.startedAt),endedAt=validLogTime_(summary.endedAt);const base=Number(summary.base),reason=String(summary.reason||'');
+  if(startedAt&&endedAt&&endedAt<startedAt){startedAt=null;endedAt=null;}
+  if(!Number.isInteger(base)||base<0||base>120||!['complete','timeout','skip','quit','blocked'].includes(reason))throw Error('演習終了記録が不正です。');
+  return {startedAt,endedAt,base,reason,assignmentTitle:plain_(summary.assignmentTitle||'',100,false)};
 }
 function scoreEvent_(correct,wrong,combo,ms,seconds){
   const speed=seconds>0?Math.max(0,Math.min(1,1-ms/(seconds*1000))):0;
@@ -473,7 +531,7 @@ function getDashboard(filter){
   const threshold=days?Date.now()-days*86400000:0;
   const blank=()=>({attempted:0,correct:0,first:0,wrong:0,ms:0});
   const add=(a,e)=>{a.attempted++;a.correct+=e.correct?1:0;a.first+=e.first?1:0;a.wrong+=Number(e.wrong)||0;a.ms+=Number(e.ms)||0;};
-  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',playBlocked:restrictions.get(email)===true,...blank(),sessions:new Set(),today:0,last:'',endless:0,endlessSessions:new Map(),score:0,bosses:0});}return students.get(email);};
+  const getStudent=email=>{if(!students.has(email)){const r=roster.get(email)||{};students.set(email,{email,name:r.name||'',className:r.className||'',playBlocked:restrictions.get(email)===true,...blank(),sessions:new Set(),today:0,last:'',lastAt:0,lastTimeKind:'',endless:0,endlessSessions:new Map(),scoreSessions:new Map(),score:0,bosses:0});}return students.get(email);};
   roster.forEach((r,email)=>{if(!className||r.className===className)getStudent(email);});
   rows_(db,'Results').forEach(r=>{
     const date=new Date(r[1]);if(!Number.isFinite(date.getTime())||date.getTime()<threshold)return;
@@ -482,7 +540,7 @@ function getDashboard(filter){
     const day=Utilities.formatDate(date,'Asia/Tokyo','yyyy-MM-dd');
     events.forEach(e=>{
       if(unit&&e.unit!==unit)return;if(assignmentId&&(assignmentId==='__free__'?!!e.assignmentId:e.assignmentId!==assignmentId))return;
-      const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));st.score+=Number(e.score)||0;if(r[3]==='dungeon')st.bosses=Math.max(st.bosses,Number(e.bossDefeated)||0);
+      const st=getStudent(email);add(st,e);st.sessions.add(String(r[4]));st.score+=Number(e.score)||0;if(r[3]!=='practice'&&e.score!==undefined)st.scoreSessions.set(String(r[4]),(st.scoreSessions.get(String(r[4]))||0)+(Number(e.score)||0));const at=Number(e.answeredAt)||date.getTime();if(at>st.lastAt){st.lastAt=at;st.lastTimeKind=e.answeredAt?'解答':'受信';}if(r[3]==='dungeon')st.bosses=Math.max(st.bosses,Number(e.bossDefeated)||0);
       if(day===today)st.today++;if(day>st.last)st.last=day;
       if(r[3]==='endless'&&e.correct){const n=(st.endlessSessions.get(String(r[4]))||0)+1;st.endlessSessions.set(String(r[4]),n);st.endless=Math.max(st.endless,n);}
       const key=e.id+':'+e.revision;
@@ -492,6 +550,46 @@ function getDashboard(filter){
       add(units.get(e.unit),e);
     });
   });
-  const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,...rest}=s;return {...rest,sessions:sessions.size};}); // Map insertion order: roster sheet order first, unregistered accounts appended.
+  const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,scoreSessions,...rest}=s;return {...rest,sessions:sessions.size,maxScore:scoreSessions.size?Math.max(...scoreSessions.values()):null};}); // Map insertion order: roster sheet order first, unregistered accounts appended.
   return {allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
+}
+function studentLogData_(db,email){
+  const roster=rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email),names=new Map(assignments_(db).map(a=>[a.id,a.title]));
+  const sessions=new Map(),get=(id,mode)=>{if(!sessions.has(id))sessions.set(id,{id,mode,startedAt:null,endedAt:null,receivedAt:0,assignmentId:'',assignmentTitle:'',base:null,reason:'unknown',events:[]});return sessions.get(id);};
+  for(const r of optionalRows_(db,'SessionLogs')){if(String(r[1]).trim().toLowerCase()!==email)continue;const s=get(String(r[2]),String(r[3]));Object.assign(s,{startedAt:Number(r[4])||null,endedAt:Number(r[5])||null,receivedAt:new Date(r[6]).getTime()||0,assignmentId:String(r[7]||''),assignmentTitle:String(r[8]||''),base:Number(r[9]),reason:String(r[10]||'unknown')});}
+  for(const r of rows_(db,'Results')){
+    if(String(r[2]).trim().toLowerCase()!==email)continue;
+    let events;try{events=JSON.parse(String(r[5]));}catch(e){continue;}if(!Array.isArray(events)||!events.length)continue;
+    const s=get(String(r[4]),String(r[3])),receivedAt=new Date(r[1]).getTime()||0;
+    s.receivedAt=Math.max(s.receivedAt,receivedAt);
+    for(const e of events){if(!s.assignmentId)s.assignmentId=String(e.assignmentId||'');s.events.push(e);}
+  }
+  for(const s of sessions.values()){
+    s.events.sort((a,b)=>(a.seq??999999999)-(b.seq??999999999));if(!s.assignmentTitle&&s.assignmentId)s.assignmentTitle=names.get(s.assignmentId)||'旧指定セット';
+    s.time=s.startedAt||s.events.find(e=>e.answeredAt)?.answeredAt||s.receivedAt;
+    s.timeKind=s.startedAt?'開始':s.events.some(e=>e.answeredAt)?'解答':'受信';s.units=[...new Set(s.events.map(e=>e.unit).filter(Boolean))];
+    s.attempted=s.events.length;s.correct=s.events.filter(e=>e.correct).length;s.first=s.events.filter(e=>e.first).length;s.ms=s.events.reduce((n,e)=>n+(Number(e.ms)||0),0);
+    s.score=s.mode==='practice'||(!s.events.length&&s.reason==='unknown')||s.events.some(e=>e.score===undefined)?null:s.events.reduce((n,e)=>n+(Number(e.score)||0),0);
+    s.best=0;let combo=0;for(const e of s.events){combo=e.first?combo+1:0;s.best=Math.max(s.best,combo,Number(e.combo)||0);}
+    s.bosses=s.events.reduce((n,e)=>Math.max(n,Number(e.bossDefeated)||0),0);
+  }
+  return {student:{email,name:roster?String(roster[1]):'',className:roster?String(roster[2]):''},sessions:[...sessions.values()].sort((a,b)=>b.time-a.time)};
+}
+function getStudentLogs(email,filter){
+  const db=db_();identity_(db,true);email=plain_(String(email||'').trim().toLowerCase(),254,true);
+  const {student,sessions}=studentLogData_(db,email),days=Number(filter?.days??30),mode=String(filter?.mode||''),page=Math.max(0,Math.min(100000,Math.floor(Number(filter?.page)||0))),cut=days?Date.now()-days*86400000:0;
+  if(![0,7,30,90,365].includes(days)||mode&&!['normal','endless','review','practice','dungeon'].includes(mode))throw Error('履歴の絞り込みが不正です。');
+  const list=sessions.filter(s=>s.time>=cut&&(!mode||s.mode===mode)),summary={sessions:list.length,attempted:0,correct:0,first:0,ms:0,highest:null,best:0,last:list[0]?.time||null};
+  const daily=new Map(),units=new Map(),items=new Map(),modes={},profile={score:0,combo:0,endless:0,bosses:0,normalClear:false,first:false};
+  for(const s of sessions){if(s.mode==='practice')continue;profile.score=Math.max(profile.score,s.score??0);profile.combo=Math.max(profile.combo,s.best);profile.bosses=Math.max(profile.bosses,s.bosses);if(s.mode==='endless')profile.endless=Math.max(profile.endless,s.correct);profile.first=profile.first||s.correct>0;profile.normalClear=profile.normalClear||s.events.some(e=>e.clear);}
+  for(const s of list){
+    summary.attempted+=s.attempted;summary.correct+=s.correct;summary.first+=s.first;summary.ms+=s.ms;summary.best=Math.max(summary.best,s.best);if(s.score!==null)summary.highest=Math.max(summary.highest??0,s.score);modes[s.mode]=(modes[s.mode]||0)+1;
+    const date=Utilities.formatDate(new Date(s.time),'Asia/Tokyo','yyyy-MM-dd');if(!daily.has(date))daily.set(date,{date,attempted:0,first:0,score:null,ms:0});const d=daily.get(date);d.attempted+=s.attempted;d.first+=s.first;d.ms+=s.ms;if(s.score!==null)d.score=Math.max(d.score??0,s.score);
+    for(const e of s.events){const add=(map,key,label)=>{if(!map.has(key))map.set(key,{label,attempted:0,first:0,wrong:0,ms:0});const x=map.get(key);x.attempted++;x.first+=e.first?1:0;x.wrong+=Number(e.wrong)||0;x.ms+=Number(e.ms)||0;};add(units,e.unit,e.unit);add(items,e.id+':'+e.revision,e.question);}
+  }
+  return {student,summary,profile,modes,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)),units:[...units.values()],weak:[...items.values()].filter(x=>x.first<x.attempted).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.wrong-a.wrong).slice(0,20),total:list.length,page,sessions:list.slice(page*25,page*25+25).map(({events,...s})=>s)};
+}
+function getSessionDetails(email,id){
+  const db=db_();identity_(db,true);email=plain_(String(email||'').trim().toLowerCase(),254,true);id=plain_(String(id||''),100,true);
+  const s=studentLogData_(db,email).sessions.find(s=>s.id===id);if(!s)throw Error('演習履歴が見つかりません。');return s;
 }
