@@ -263,3 +263,16 @@ console.log('PASS: mode permissions and combined assignment filters');
  await start();assert.equal(started,0);assert.equal(session.assignment,newAssignment);assert.equal(session.scope,'assigned');assert.deepEqual(steps,['getPlayAccess','getBootstrap']);assert.match(err,/授業指定が更新/);
  console.log('PASS: changed assignment refreshes before any stale question can start');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+// Preview role must not write local storage, queue results or call saveBatch.
+const localStart=html.indexOf('function readLocal('),localEnd=html.indexOf('function options(',localStart);
+const previewState={preview:{},user:{email:'preview',teacher:false},queue:[],sending:false};
+const localMock={getItem(){throw Error('preview must not read local storage');},setItem(){throw Error('preview must not write local storage');}};
+const previewFns=new Function('state','localStorage','$','call','uid',html.slice(localStart,localEnd)+';return {readLocal,writeLocal,record,seal,flush};')(previewState,localMock,()=>{throw Error('preview log DOM access');},()=>{throw Error('preview RPC');},()=> 'id');
+assert.equal(previewFns.readLocal('review','fallback'),'fallback');
+assert.equal(previewFns.writeLocal('review',['q1']),true);previewFns.record({sessionId:'p'},{id:'q1'});previewFns.seal({sessionId:'p'});assert.equal(previewState.queue.length,0);
+previewFns.flush().catch(e=>{console.error(e);process.exitCode=1;});
+const formsBegin=html.indexOf('function formField('),formsEnd=html.indexOf('const modeNames=',formsBegin);
+const fields={seconds:{value:''},title:{value:''}},form={elements:{namedItem:k=>fields[k]||null}};
+const safeForm=new Function(html.slice(formsBegin,formsEnd)+';return setFormValues;')();
+safeForm(form,{seconds:20,allowedModes:'normal',title:'test'});assert.equal(fields.seconds.value,20);assert.equal(fields.title.value,'test');
+console.log('PASS: preview storage/results isolation, safe form population for unknown settings');
