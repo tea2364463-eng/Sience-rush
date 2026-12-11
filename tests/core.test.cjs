@@ -276,3 +276,22 @@ const fields={seconds:{value:''},title:{value:''}},form={elements:{namedItem:k=>
 const safeForm=new Function(html.slice(formsBegin,formsEnd)+';return setFormValues;')();
 safeForm(form,{seconds:20,allowedModes:'normal',title:'test'});assert.equal(fields.seconds.value,20);assert.equal(fields.title.value,'test');
 console.log('PASS: preview storage/results isolation, safe form population for unknown settings');
+
+// Dashboard has independent panels and the time settings shortcut always opens config.
+const navigationStart=html.indexOf('function updateTimeShortcut()'),navigationEnd=html.indexOf("$$('[data-tab]').forEach(b=>b.onclick",navigationStart);
+const routeIds=['dashboard','logs','classroom','bank','roster','classOverview','assignments','config','dashStudents','dashUnits','dashItems','goTimeSettings','overviewTimeSettings'];
+const routeNodes=Object.fromEntries(routeIds.map(id=>[id,{hidden:true,scrollTop:100,setAttribute(k,v){this[k]=v;}}]));
+const navGroups={
+  '[data-tab]':['dashboard','logs','classroom','bank','roster'].map(tab=>({dataset:{tab},setAttribute(k,v){this[k]=v;}})),
+  '[data-class-tab]':['classOverview','assignments','config'].map(classTab=>({dataset:{classTab},setAttribute(k,v){this[k]=v;}})),
+  '[data-dash-tab]':['dashStudents','dashUnits','dashItems'].map(dashTab=>({dataset:{dashTab},setAttribute(k,v){this[k]=v;}}))
+};
+const navigation=new Function('$','$$',html.slice(navigationStart,navigationEnd)+';return {openAdminTab,openClassTab,openDashboardTab,openTimeSettings};')(id=>routeNodes[id],s=>navGroups[s]);
+navigation.openTimeSettings();
+assert.equal(routeNodes.classroom.hidden,false);assert.equal(routeNodes.config.hidden,false);assert.equal(routeNodes.classOverview.hidden,true);assert.equal(routeNodes.goTimeSettings['aria-pressed'],'true');assert.equal(routeNodes.classroom.scrollTop,0);
+navigation.openAdminTab('dashboard');assert.equal(routeNodes.goTimeSettings['aria-pressed'],'false');
+navigation.openDashboardTab('dashUnits');assert.equal(routeNodes.dashUnits.hidden,false);assert.equal(routeNodes.dashStudents.hidden,true);assert.equal(routeNodes.dashItems.hidden,true);
+navigation.openDashboardTab('dashItems');assert.equal(routeNodes.dashItems.hidden,false);assert.equal(routeNodes.dashUnits.hidden,true);
+assert.match(html,/#dashboard \.dashboard-pane \.table-wrap\{[^}]*min-height:240px[^}]*max-height:none/);
+assert.match(html,/id="config"[^>]*hidden/);
+console.log('PASS: independent dashboard tables, minimum vertical space and direct settings navigation');
