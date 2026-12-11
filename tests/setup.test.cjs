@@ -8,7 +8,7 @@ function sheet(initial=[]){
   return {rows,appendRow:r=>rows.push(r.slice()),deleteRow:n=>rows.splice(n-1,1),getLastRow:()=>rows.length,getLastColumn:()=>Math.max(0,...rows.map(r=>r.length)),getMaxRows:()=>maxRows,getMaxColumns:()=>maxCols,
     insertRowsAfter:(_,n)=>maxRows+=n,insertColumnsAfter:(_,n)=>maxCols+=n,setFrozenRows(){},
     getRange:(r,c,n,w)=>({getValues:()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>rows[r+i-1]?.[c+j-1]??'')),
-      setValues:values=>values.forEach((row,i)=>{rows[r+i-1]??=[];row.forEach((v,j)=>rows[r+i-1][c+j-1]=typeof v==='string'&&v.startsWith("'")?v.slice(1):v);}),setValue:v=>{rows[r-1]??=[];rows[r-1][c-1]=v;},setFontWeight(){}})};
+      setValues:values=>values.forEach((row,i)=>{rows[r+i-1]??=[];row.forEach((v,j)=>rows[r+i-1][c+j-1]=typeof v==='string'&&v.startsWith("'")?v.slice(1):v);}),setValue:v=>{rows[r-1]??=[];rows[r-1][c-1]=v;},setFontWeight(){},createTextFinder:key=>({matchEntireCell:()=>({findNext:()=>rows.slice(r-1,r-1+n).some(row=>String(row[c-1])===String(key))})})})};
 }
 function db(id,contents={}){
   const sheets=Object.fromEntries(Object.entries(contents).map(([name,data])=>[name,sheet(data)]));
@@ -21,7 +21,7 @@ function harness(target,old=null){
   const context=vm.createContext({Date,console:{log(){}},Session:{getActiveUser:()=>({getEmail:()=>active}),getEffectiveUser:()=>({getEmail:()=>teacher})},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperties:v=>Object.assign(props,v)})},
     SpreadsheetApp:{getActiveSpreadsheet:()=>target,openById:id=>{if(target&&id===target.getId())return target;assert.equal(id,oldId);assert.ok(old);return old;},flush(){}},
-    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},Utilities:{getUuid:()=>"new-image-question"}});
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},Utilities:{getUuid:()=>"new-image-question",formatDate:d=>d.toISOString().slice(0,10)}});
   vm.runInContext(read('Code.gs')+'\n'+read('Seed.gs'),context);
   return {props,run:s=>vm.runInContext(s,context),caller:v=>active=v};
 }
@@ -208,3 +208,49 @@ assert.equal(u.run('getBootstrap().assignment.assignmentKey'),newKey);
 u.caller('student@school.example');assert.equal(u.run('getPlayAccess(true).assignmentKey'),newKey);
 assert.equal(u.run('getBootstrap().questions.length'),2);
 console.log('PASS: independent mode allowlist, legacy defaults, no-mode configuration, fresh assignment detection');
+
+// New session metadata, exact question log, idempotence and legacy history.
+u.caller(teacher);u.run('setAllPlayRestriction(false)');u.run('setPlayRestriction("student@school.example",false)');
+const sessionNow=Date.now();
+const loggedEvent={id:'Q002',revision:1,answer:'風向',status:'correct',wrong:1,ms:2300,seq:1,answeredAt:sessionNow-1000,wrongAnswers:['風速'],duration:20,combo:0,bossDefeated:0};
+const sessionBatch={id:'new-session-batch',sessionId:'new-session',mode:'normal',assignmentId:'',events:[loggedEvent],summary:{startedAt:sessionNow-5000,endedAt:sessionNow,base:20,reason:'complete',assignmentTitle:''}};
+u.caller('student@school.example');
+assert.equal(u.run('saveBatch('+JSON.stringify(sessionBatch)+').saved'),true);
+assert.equal(u.run('saveBatch('+JSON.stringify(sessionBatch)+').saved'),true);
+assert.equal(upgraded.sheets.SessionLogs.rows.filter(r=>r[2]==='new-session').length,1);
+const zero={...sessionBatch,id:'zero-session-batch',sessionId:'zero-session',events:[],summary:{...sessionBatch.summary,reason:'quit'}};
+assert.equal(u.run('saveBatch('+JSON.stringify(zero)+').saved'),true);
+assert.throws(()=>u.run('getStudentLogs("student@school.example",{days:0})'),/教員専用/);
+assert.throws(()=>u.run('getSessionDetails("student@school.example","new-session")'),/教員専用/);
+assert.throws(()=>u.run('getStudentPreview("student@school.example")'),/教員専用/);
+u.caller(teacher);
+const logs=u.run('getStudentLogs("student@school.example",{days:0})');
+assert.ok(logs.sessions.some(s=>s.id==='new-session'&&s.attempted===1&&s.reason==='complete'&&s.timeKind==='開始'));
+assert.ok(logs.sessions.some(s=>s.id==='zero-session'&&s.attempted===0&&s.score===0));
+const detail=u.run('getSessionDetails("student@school.example","new-session")');
+assert.equal(detail.events[0].answer,'風向');assert.equal(detail.events[0].wrongAnswers[0],'風速');assert.equal(detail.events[0].correctAnswer,'風向');
+assert.equal(detail.events[0].duration,20);assert.equal(detail.events[0].seq,1);
+assert.equal(detail.events[0].answeredAt,sessionNow-1000);
+assert.equal(u.run('getStudentLogs("student@school.example",{days:0,mode:"practice"}).total'),0);
+console.log('PASS: session metadata, no-answer sessions, answer details, deduplicated history, teacher-only logs');
+// Preview mirrors student restrictions; teacher remains unaffected.
+u.run('setPlayRestriction("student@school.example",true)');
+assert.equal(u.run('getStudentPreview("student@school.example").playBlocked'),true);
+assert.equal(u.run('getStudentPreview("student@school.example").questions.length'),0);
+assert.equal(u.run('getStudentPreview("").playBlocked'),false);
+assert.equal(u.run('getBootstrap().user.teacher'),true);
+u.run('setPlayRestriction("student@school.example",false)');
+assert.equal(u.run('getStudentPreview("student@school.example").questions.length'),2);
+assert.throws(()=>u.run('getStudentPreview("not-registered@school.example")'),/名簿/);
+// Presets persist current set, mode and time; applying does not lift individual/global bans.
+const savedPreset=u.run('saveLessonPreset("テスト授業")');
+assert.equal(u.run('getTeacherData().presets.length'),1);
+u.run('pauseAssignment()');u.run('setAllPlayRestriction(true)');
+u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'free',allowedModes:'normal'})+')');
+u.run('applyLessonPreset('+JSON.stringify(savedPreset.id)+')');
+assert.equal(u.run('getTeacherData().allPlayBlocked'),true);
+assert.equal(u.run('getTeacherData().assignment.required'),true);
+assert.equal(u.run('getTeacherData().settings.allowedModes'),'normal,endless,review,practice,dungeon');
+u.run('setAllPlayRestriction(false)');u.run('pauseAssignment()');u.run('publishAssignment('+JSON.stringify(savedSet.id)+',false)');
+assert.equal(u.run('getTeacherData().assignment.required'),false);
+console.log('PASS: student preview with actual restrictions, preset persistence, apply, separate publication');
