@@ -350,7 +350,13 @@ function saveLessonPreset(title){
 function applyLessonPreset(id){
   const db=db_();identity_(db,true);id=plain_(id,80,true);
   return withLock_(()=>{const preset=lessonPresets_(db).find(p=>p.id===id);if(!preset)throw Error('プリセットが見つかりません。');
-    const settings=validateSettings_(preset.settings);publishAssignment_(db,preset.assignmentId,preset.required);writeSettings_(db,settings);return true;});
+    const settings=validateSettings_(preset.settings);publishAssignment_(db,preset.assignmentId,preset.required);writeSettings_(db,settings);PropertiesService.getScriptProperties().setProperties({ACTIVE_LESSON_PRESET_ID:preset.id});return true;});
+}
+function activeLessonPreset_(presets,assignment,settings){
+  const id=PropertiesService.getScriptProperties().getProperty('ACTIVE_LESSON_PRESET_ID')||'';
+  const p=presets.find(p=>p.id===id);
+  if(!p||p.assignmentId!==(assignment?.id||'')||(p.assignmentId&&p.required!==!!assignment?.required))return '';
+  return Object.keys(settings).every(k=>p.settings[k]===settings[k])?p.id:'';
 }
 function settings_(db){
   const s=Object.assign({},DEFAULTS);
@@ -389,7 +395,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  const questions=activeQuestions_(db),restrictions=playRestrictions_(db);return {questions,presets:lessonPresets_(db),allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignment:activeAssignment_(db,questions),assignments:assignments_(db),settings:settings_(db),students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
+  const questions=activeQuestions_(db),restrictions=playRestrictions_(db),presets=lessonPresets_(db),assignment=activeAssignment_(db,questions),settings=settings_(db);return {questions,presets,activePresetId:activeLessonPreset_(presets,assignment,settings),allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,assignment,assignments:assignments_(db),settings,students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
