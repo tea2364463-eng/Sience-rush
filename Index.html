@@ -119,8 +119,7 @@ body[data-screen=admin] #notice,body[data-screen=admin] #error{font-size:.84rem;
 @media(min-height:520px){#dashboard .dashboard-pane{flex:1 0 260px}#dashboard .dashboard-pane .table-wrap{flex:1 1 0;min-height:240px}}
 #classroom #config,#classroom #assignments{display:flex;flex-direction:column;flex-shrink:0}
 #classroom .class-subnav{order:-1}
-#goTimeSettings{border-color:#55e0c2;color:var(--accent)}
-#goTimeSettings[aria-pressed=true]{background:#153a40}
+#goTimeSettings[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#153a40}
 #config .settings-section{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
 #config .settings-section .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 #config .settings-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
@@ -150,6 +149,20 @@ body[data-preview="phone"] .boss-panel,body[data-preview="tablet"] .boss-panel{f
 body[data-preview="phone"] .boss-portrait,body[data-preview="tablet"] .boss-portrait{width:96px}
 body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:600px){body[data-screen=admin] #identity{display:none}body[data-screen=admin] .top .row{flex-wrap:nowrap} .log-toolbar label{max-width:none}}
+/* Individual history stays above the dashboard, without replacing it. */
+.student-log-dialog{width:min(96vw,1500px);max-width:96vw;height:min(92dvh,1000px);max-height:92dvh;padding:0;border:1px solid #45627b;border-radius:12px;background:var(--panel);color:var(--light);overflow:hidden}
+.student-log-dialog[open]{display:flex;flex-direction:column}
+.student-log-dialog::backdrop{background:#030a16c9}
+.student-log-dialog .log-dialog-head{padding:10px 14px;border-bottom:1px solid var(--line);flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.student-log-dialog .log-dialog-body{flex:1 1 0;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.student-log-dialog .log-dialog-body>*{flex-shrink:0}
+.student-log-dialog #logHistoryTable,.student-log-dialog #logDetailTable{max-height:55dvh;min-height:160px;overflow:auto}
+.student-log-dialog #logError{color:var(--danger)}
+.student-log-dialog #logError:empty{display:none}
+.preset-explain{border:1px solid var(--line);border-radius:8px;padding:10px;background:#0c1c2d}
+.preset-active{font-weight:700;color:var(--accent)}
+.preset-status{font-weight:700}
+@media(max-width:600px){.student-log-dialog{width:98vw;max-width:98vw;height:96dvh;max-height:96dvh}.student-log-dialog .log-dialog-body{padding:8px}.student-log-dialog .log-toolbar label{min-width:110px}}
 </style>
 </head>
 <body>
@@ -210,7 +223,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div class="panel stack"><h3>復習が必要な問題</h3><div id="misses"></div></div>
 </section>
 <section id="admin" class="page stack" hidden>
-<div class="tabs admin-nav"><button data-tab="dashboard" aria-pressed="true">ダッシュボード</button><button id="goTimeSettings" type="button" aria-pressed="false">解答時間・モード設定</button><button data-tab="logs" aria-pressed="false">学習ログ</button><button data-tab="classroom" aria-pressed="false">授業コントロール</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button><button id="openPreview">生徒画面プレビュー</button><button id="refreshAdmin">更新</button></div>
+<div class="tabs admin-nav"><button data-tab="dashboard" aria-pressed="true">ダッシュボード</button><button id="goTimeSettings" type="button" aria-pressed="false">解答時間・モード設定</button><button data-tab="classroom" aria-pressed="false">授業コントロール</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button><button id="openPreview">生徒画面プレビュー</button><button id="refreshAdmin">更新</button></div>
 <div id="dashboard" data-admin-panel class="panel stack">
 <div class="dash-filters"><label>対象期間<select id="days"><option value="7">過去7日</option><option value="30" selected>過去30日</option><option value="90">過去90日</option><option value="365">過去1年</option><option value="0">全期間</option></select></label><label>学級<select id="classFilter"><option value="">全学級</option></select></label><label>単元<select id="unitFilter"><option value="">全単元</option></select></label><label>授業セット<select id="assignmentFilter"><option value="">すべて</option></select></label><button id="loadDash">集計を更新</button></div>
 <div id="dashStats" class="grid"></div>
@@ -219,13 +232,13 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="dashUnits" class="dashboard-pane" hidden><h3>単元別学習状況</h3><div id="unitTable" class="table-wrap"></div></div>
 <div id="dashItems" class="dashboard-pane" hidden><h3>つまずきの多い問題（初回正答率の低い順）</h3><div id="itemTable" class="table-wrap"></div></div>
 </div>
-<div id="logs" data-admin-panel class="panel stack" hidden>
+<dialog id="logs" class="student-log-dialog" aria-labelledby="logDialogTitle"><div class="log-dialog-head"><h2 id="logDialogTitle">個人の学習ログ</h2><button id="closeStudentLog" type="button">閉じる ✕</button></div><div class="log-dialog-body" id="logDialogBody"><div id="logError" role="alert"></div>
 <div class="log-toolbar"><label>生徒<select id="logStudent"></select></label><label>期間<select id="logDays"><option value="7">7日</option><option value="30" selected>30日</option><option value="90">90日</option><option value="365">1年</option><option value="0">全期間</option></select></label><label>モード<select id="logMode"><option value="">すべて</option><option value="normal">通常演習</option><option value="endless">ENDLESS</option><option value="review">復習</option><option value="practice">練習</option><option value="dungeon">ダンジョン</option></select></label><button id="loadLogs">表示</button></div>
 <div id="logSummary" class="grid log-summary"></div><div id="logHistoryTable" class="table-wrap"></div><div class="row"><button id="logPrev">前へ</button><span id="logPage"></span><button id="logNext">次へ</button></div>
 <div id="logDetail" class="log-detail stack" hidden><div class="row between"><strong id="logDetailTitle"></strong><button id="closeLogDetail">閉じる</button></div><div id="logDetailTable" class="table-wrap"></div></div>
 <details><summary>分析・推移・苦手問題</summary><div class="grid" id="logCharts"></div><h3>モード別・単元別</h3><div id="logModeTable" class="table-wrap"></div><div id="logUnitTable" class="table-wrap"></div><h3>苦手問題</h3><div id="logWeakTable" class="table-wrap"></div><h3>獲得称号（記録から復元）</h3><div id="logTitles"></div></details>
 <small>旧記録には開始・終了時刻や入力内容がないため、受信日時など取得できた情報だけを表示します。学習時間は解答に要した時間の合計です。</small>
-</div>
+</div></dialog>
 <div id="bank" data-admin-panel class="panel stack" hidden>
 <h3>問題を登録・編集</h3><form id="questionForm" class="stack"><div class="grid"><label>学年<select name="grade"><option>1</option><option selected>2</option><option>3</option></select></label><label>単元<input name="unit" required maxlength="60"></label><label>難易度<select name="difficulty"><option value="1">基本</option><option value="2">標準</option><option value="3">発展</option></select></label></div>
 <label>問題文<textarea name="question" required maxlength="600" rows="2"></textarea></label><label>解答形式<select id="questionType"><option value="text">入力式</option><option value="choice">選択式（2〜4択）</option></select></label><div id="textFields" class="stack"><label>正解（正式表記）<input name="answer" required maxlength="100"></label><label>別解・読み仮名（| 区切り）<input name="aliases" maxlength="500" placeholder="ろてん|ロテン"></label></div><div id="choiceFields" class="stack" hidden><div class="grid"><label>選択肢数<select id="choiceCount"><option>2</option><option>3</option><option selected>4</option></select></label><label>正解の選択肢<select id="correctChoice"></select></label></div><small>各選択肢は文字のみ・画像のみ・文字と画像の両方に対応。出題時に表示順を変えます。</small><div id="choiceEditors" class="grid"></div><small id="choiceStatus" role="status"></small></div><label>解説<textarea name="explanation" maxlength="600" rows="2"></textarea></label><div class="stack"><label>問題画像（任意）<input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp"></label><small>PNG・JPEG・WebPを1枚登録できます。画像は端末内で縮小・圧縮されます。</small><img id="imagePreview" alt="登録する問題画像" hidden><div class="row"><button type="button" id="removeImage" hidden>画像を削除</button><span id="imageStatus" class="muted" role="status"></span></div></div><div class="row"><button class="primary" type="submit">保存</button><button type="button" id="newQuestion">新規入力</button></div></form>
@@ -233,7 +246,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 </div>
 <div id="classroom" data-admin-panel class="panel stack" hidden>
 <div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">解答時間・モード設定</button></div>
-<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><div class="row"><button id="overviewTimeSettings" type="button">解答時間・モードを変更</button></div><div id="globalPlayClass" class="row between"></div><h3>保存済み授業セット</h3><div id="classSetTable" class="table-wrap"></div><h3>授業プリセット</h3><div class="row"><input id="presetName" maxlength="100" placeholder="プリセット名"><button id="savePreset">現在の公開条件を保存</button></div><small>現在保存済みのモード・時間設定と公開セットを保存します。個別・全体のプレイ禁止は変更しません。問題セットは保存済みセットへの参照です。</small><div id="presetTable" class="table-wrap"></div></div>
+<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><div class="row"><button id="overviewTimeSettings" type="button">解答時間・モードを変更</button></div><div id="globalPlayClass" class="row between"></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・個別のプレイ禁止は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
 <div id="assignments" class="panel stack" hidden>
 <h3>授業用の問題セット</h3><p class="muted">授業で扱った問題を選んで保存。公開すると生徒のホームに表示されます。現在公開できるセットは全学級共通で1件です。名前を入力せず「公開する」を押すと、セット名が自動で付きます。公開方法は下の選択欄で指定します。</p>
 <div class="row"><label style="flex:1">保存済みセット<select id="assignmentSelect"><option value="">新規セット</option></select></label><button id="newAssignment">新規セット</button><button id="pauseAssignment">公開停止</button></div>
@@ -249,7 +262,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div class="row between"><strong id="assignmentCount">0問選択</strong><small id="assignmentVisibleCount"></small></div><div id="assignmentQuestions" class="assignment-list"></div>
 <div class="row"><button class="primary" type="submit" id="saveAssignmentButton">非公開で保存</button><button type="button" id="publishSelected">公開する</button><span id="assignmentStatus" class="muted"></span></div></form>
 </div>
-<div id="config" class="panel stack" hidden><h3>解答時間・モード設定</h3><small>1問あたりの開始制限時間をここで変更します。保存後、次の演習開始時から生徒に適用されます。</small><form id="settingsForm" class="stack"><div class="settings-section"><h3>解答時間</h3><div class="grid"><label>制限時間の設定方式<select name="timePolicy" id="timePolicy"><option value="free">自由設定（生徒が変更可能）</option><option value="fixed">固定設定（教員指定）</option><option value="range">範囲指定（下限〜上限）</option></select></label><label id="minStartLabel" hidden>開始秒数の下限<input name="minStart" type="number" min="5" max="120" value="5" required></label><label id="maxStartLabel" hidden>開始秒数の上限<input name="maxStart" type="number" min="5" max="120" value="120" required></label><label>1問あたりの開始制限時間（秒）<input name="seconds" type="number" min="5" max="120" required></label></div><small id="timePolicyDescription">自由設定では、生徒が5〜120秒の範囲で変更できます。練習は時間無制限、ENDLESS・ダンジョンは従来通り時間が短縮されます。</small></div><div class="settings-section"><h3>問題数・時間短縮</h3><div class="grid"><label>通常問題数<input name="count" type="number" min="1" max="100" required></label><label>何問ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>最短秒数<input name="minimum" type="number" min="3" max="120" required></label></div></div><div class="settings-section"><h3>生徒が利用できる演習モード</h3><small>チェックが入っているモードだけ利用できます。教員の試遊は全モード可能です。</small><div class="mode-policy-grid">
+<div id="config" class="panel stack" hidden><h3>解答時間・モード設定</h3><small>1問あたりの開始制限時間をここで変更します。保存後、次の演習開始時から生徒に適用されます。</small><form id="settingsForm" class="stack"><div class="settings-section"><h3>1問目の制限時間（開始時間）</h3><small>通常演習・復習は毎問この時間です。ENDLESS・ダンジョンは、この時間からスタートして進行に伴い短くなります。</small><div class="grid"><label>制限時間の設定方式<select name="timePolicy" id="timePolicy"><option value="free">自由設定（生徒が変更可能）</option><option value="fixed">固定設定（教員指定）</option><option value="range">範囲指定（下限〜上限）</option></select></label><label id="minStartLabel" hidden>開始秒数の下限<input name="minStart" type="number" min="5" max="120" value="5" required></label><label id="maxStartLabel" hidden>開始秒数の上限<input name="maxStart" type="number" min="5" max="120" value="120" required></label><label>1問あたりの開始制限時間（秒）<input name="seconds" type="number" min="5" max="120" required></label></div><small id="timePolicyDescription">自由設定では、生徒が5〜120秒の範囲で変更できます。練習は時間無制限、ENDLESS・ダンジョンは従来通り時間が短縮されます。</small></div><div class="settings-section"><h3>通常演習・復習・練習の問題数</h3><small>自由演習の標準出題数です。授業指定では指定問題数が使われます。</small><div class="grid"><label>通常問題数<input name="count" type="number" min="1" max="100" required></label></div></div><div class="settings-section"><h3>ENDLESS専用：時間短縮</h3><small>例：開始30秒、5問正解ごとに2秒短縮、最短8秒 → 30秒 → 28秒 → 26秒 …。ダンジョンはボス進行で自動短縮し、この欄の設定は使いません。</small><div class="grid"><label>何問正解ごとに短縮するか<input name="decreaseEvery" type="number" min="1" max="50" required></label><label>1回に短縮する秒数<input name="decreaseBy" type="number" min="1" max="30" required></label><label>短縮後の下限（秒）<input name="minimum" type="number" min="3" max="120" required></label></div></div><div class="settings-section"><h3>生徒が利用できる演習モード</h3><small>チェックが入っているモードだけ利用できます。教員の試遊は全モード可能です。</small><div class="mode-policy-grid">
 <label class="check"><input type="checkbox" data-mode-policy="normal" checked>通常演習</label>
 <label class="check"><input type="checkbox" data-mode-policy="endless" checked>ENDLESS</label>
 <label class="check"><input type="checkbox" data-mode-policy="review" checked>復習</label>
@@ -260,7 +273,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.1</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.2</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -978,7 +991,7 @@ function openDashboardTab(id){$$('[data-dash-tab]').forEach(x=>{const active=x.d
 function openTimeSettings(){openAdminTab('classroom');openClassTab('config');}
 $('goTimeSettings').onclick=openTimeSettings;$('overviewTimeSettings').onclick=openTimeSettings;
 $$('[data-dash-tab]').forEach(b=>b.onclick=()=>openDashboardTab(b.dataset.dashTab));
-$$('[data-tab]').forEach(b=>b.onclick=()=>{openAdminTab(b.dataset.tab);if(b.dataset.tab==='classroom')openClassTab('classOverview');if(b.dataset.tab==='logs'&&!$('logStudent').value)renderLogStudents();});
+$$('[data-tab]').forEach(b=>b.onclick=()=>{openAdminTab(b.dataset.tab);if(b.dataset.tab==='classroom')openClassTab('classOverview');});
 $$('[data-class-tab]').forEach(b=>b.onclick=()=>openClassTab(b.dataset.classTab));
 $('timePolicy').onchange=updateTimePolicyEditor;$('allowAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=true);$('denyAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=false);
 $('grade').onchange=updateUnits;['unit','difficulty','seconds'].forEach(id=>$(id).onchange=updatePool);
@@ -999,7 +1012,13 @@ function renderLogStudents(){
   }
   if(seen.has(previous))select.value=previous;
 }
-function openStudentLog(email){openAdminTab('logs');renderLogStudents();$('logStudent').value=email;logPage=0;void loadStudentLogs();}
+function openStudentLog(email){
+  renderLogStudents();$('logStudent').value=email;logPage=0;
+  const dialog=$('logs');if(!dialog.open)dialog.showModal();$('logDialogBody').scrollTop=0;void loadStudentLogs();
+}
+function closeStudentLog(){if($('logs').open)$('logs').close();}
+$('closeStudentLog').onclick=closeStudentLog;
+$('logs').addEventListener('close',()=>{logRequest++;detailRequest++;$('loadLogs').disabled=false;$('logDetail').hidden=true;$('logError').textContent='';});
 function logRate(a,b){return b?Math.round(100*a/b)+'%':'—';}
 function logTime(ms){return Math.floor(ms/60000)+'分 '+Math.floor(ms%60000/1000)+'秒';}
 function renderLogChart(title,points,access,maxValue){
@@ -1016,11 +1035,16 @@ function renderLogChart(title,points,access,maxValue){
   box.append(svg);return box;
 }
 async function loadStudentLogs(){
-  const email=$('logStudent').value,seq=++logRequest;detailRequest++;$('logDetail').hidden=true;
-  if(!email){$('logSummary').replaceChildren();$('logHistoryTable').textContent='生徒を選択してください。';return;}
+  const email=$('logStudent').value,seq=++logRequest;detailRequest++;$('logDetail').hidden=true;$('logError').textContent='';
+  if(!$('logs').open)return;
+  $('logDialogTitle').textContent='個人の学習ログ：'+($('logStudent').selectedOptions[0]?.textContent||email);
+  $('logSummary').replaceChildren();$('logCharts').replaceChildren();
+  for(const id of ['logModeTable','logUnitTable','logWeakTable','logTitles','logDetailTable'])$(id).replaceChildren();
+  $('logPage').textContent='';$('logPrev').disabled=true;$('logNext').disabled=true;
+  if(!email){$('loadLogs').disabled=false;$('logHistoryTable').textContent='生徒を選択してください。';return;}
   $('loadLogs').disabled=true;$('logHistoryTable').textContent='履歴を読み込み中…';
   try{
-    const data=await call('getStudentLogs',email,{days:Number($('logDays').value),mode:$('logMode').value,page:logPage});if(seq!==logRequest||state.preview)return;
+    const data=await call('getStudentLogs',email,{days:Number($('logDays').value),mode:$('logMode').value,page:logPage});if(seq!==logRequest||state.preview||!$('logs').open)return;
     const s=data.summary;logTotal=data.total;
     $('logSummary').replaceChildren(metric('演習回数',s.sessions),metric('解答数',s.attempted),metric('初回正答率',logRate(s.first,s.attempted)),metric('解答時間合計',logTime(s.ms)),metric('最高スコア',s.highest??'—'),metric('最大コンボ',s.best),metric('最終演習',formatLogTime(s.last)));
     table('logHistoryTable',['日時','モード','単元 / 授業セット','解答数','初回正答率','スコア','最大コンボ','解答時間','ボス討伐','終了理由','詳細'],data.sessions.map(s=>[formatLogTime(s.time)+' ('+s.timeKind+')',modeNames[s.mode]||s.mode,s.assignmentTitle||s.units.join('、')||'—',s.correct+'/'+s.attempted,logRate(s.first,s.attempted),s.score??'—',s.best,logTime(s.ms),s.mode==='dungeon'?s.bosses+'/3':'—',reasonNames[s.reason]||'終了不明',action('問題別',()=>loadSessionDetail(email,s.id))]));
@@ -1030,17 +1054,17 @@ async function loadStudentLogs(){
     table('logUnitTable',['単元','解答数','初回正答率','平均解答秒'],data.units.map(u=>[u.label,u.attempted,logRate(u.first,u.attempted),u.attempted?(u.ms/u.attempted/1000).toFixed(1):'—']));
     table('logWeakTable',['問題','解答数','初回正答率','誤答回数'],data.weak.map(q=>[q.label,q.attempted,logRate(q.first,q.attempted),q.wrong]));
     $('logTitles').textContent=data.profile?Core.TITLES.filter(t=>Core.unlocked(data.profile).includes(t[0])).map(t=>t[1]).join(' / ')||'未獲得':'—';
-  }catch(e){if(seq===logRequest){error(e);$('logHistoryTable').textContent='取得できませんでした。再度表示してください。';}}
+  }catch(e){if(seq===logRequest&&$('logs').open){$('logError').textContent=String(e.message||e);$('logHistoryTable').textContent='取得できませんでした。再度表示してください。';}}
   finally{if(seq===logRequest)$('loadLogs').disabled=false;}
 }
 async function loadSessionDetail(email,id){
   const seq=++detailRequest;$('logDetail').hidden=false;$('logDetailTitle').textContent='問題別の履歴';$('logDetailTable').textContent='読み込み中…';
   try{
-    const s=await call('getSessionDetails',email,id);if(seq!==detailRequest||state.preview)return;
+    const s=await call('getSessionDetails',email,id);if(seq!==detailRequest||state.preview||!$('logs').open)return;
     $('logDetailTitle').textContent=modeNames[s.mode]+' / '+formatLogTime(s.time)+' / 開始 '+formatLogTime(s.startedAt)+' / 終了 '+formatLogTime(s.endedAt)+' / '+(reasonNames[s.reason]||'終了不明')+' / 開始制限 '+(s.base==null?'—':s.base===0?'なし':s.base+'秒');
     table('logDetailTable',['順','解答日時','問題','誤答（最大5件）','最終解答','正解','解答秒','制限秒','結果','得点'],s.events.map((e,i)=>[e.seq??i+1,formatLogTime(e.answeredAt),e.question,e.wrongAnswers?.join(' / ')||(e.wrong?'記録なし':'—'),e.answer||(e.status==='timeout'||e.status==='skip'?'未正答':'記録なし'),e.correctAnswer||'記録なし',(e.ms/1000).toFixed(1),e.duration==null?'—':e.duration===0?'なし':e.duration,e.status==='timeout'?'時間切れ':e.status==='skip'?'パス':e.first?'初回正解':'再解答で正解',s.mode==='practice'?'—':e.score??'—']));
     $('logDetail').scrollIntoView({block:'nearest',behavior:'smooth'});
-  }catch(e){if(seq===detailRequest){error(e);$('logDetailTable').textContent='取得できませんでした。';}}
+  }catch(e){if(seq===detailRequest&&$('logs').open){$('logError').textContent=String(e.message||e);$('logDetailTable').textContent='取得できませんでした。';}}
 }
 $('loadLogs').onclick=()=>{logPage=0;void loadStudentLogs();};
 for(const id of ['logStudent','logDays','logMode'])$(id).onchange=()=>{logPage=0;void loadStudentLogs();};
@@ -1049,6 +1073,7 @@ $('logNext').onclick=()=>{if((logPage+1)*25<logTotal){logPage++;void loadStudent
 $('closeLogDetail').onclick=()=>{detailRequest++;$('logDetail').hidden=true;};
 function timeSummary(s){return s.timePolicy==='fixed'?s.seconds+'秒固定':s.timePolicy==='range'?s.minStart+'〜'+s.maxStart+'秒（初期'+s.seconds+'秒）':'自由（初期'+s.seconds+'秒）';}
 function modesSummary(s){return Core.MODES.filter(m=>Core.modeAllowed(m,s)).map(m=>modeNames[m]).join('・')||'すべて禁止';}
+function presetMatchesCurrent(p,a,s){return p.assignmentId===(a?.id||'')&&(!p.assignmentId||p.required===!!a?.required)&&Object.keys(s).every(k=>p.settings[k]===s[k]);}
 function renderClassroom(){
   const s=state.settings,a=state.assignment,admin=state.admin;if(!s||!admin)return;
   $('classSummary').replaceChildren(metric('全生徒のプレイ',admin.allPlayBlocked?'禁止中':'一括制限なし'),metric('公開中のセット',a?.title||'なし（自由演習）'),metric('出題範囲',a?(a.questionIds.length+'問 / '+(a.required?'指定のみ':'自由も可')):'全問題'),metric('開始制限時間',timeSummary(s)),metric('許可モード',modesSummary(s)),metric('禁止モード',Core.MODES.filter(m=>!Core.modeAllowed(m,s)).map(m=>modeNames[m]).join('・')||'なし'));
@@ -1060,9 +1085,18 @@ function renderClassroom(){
     return [a.title,a.questionIds.length,a.active?(a.required?'公開中・指定のみ':'公開中・自由も可'):'保存済み・非公開',controls];
   }));
   const names=new Map((admin.assignments||[]).map(a=>[a.id,a.title]));
-  table('presetTable',['プリセット','問題セット','出題範囲','モード','制限時間','操作'],(admin.presets||[]).map(p=>[p.title,p.assignmentId?(names.get(p.assignmentId)||'セット不明'):'全問題',p.assignmentId?(p.required?'指定のみ':'自由も可'):'自由',modesSummary(p.settings),timeSummary(p.settings),action('適用',async()=>{if(!confirm('保存済みの演習条件を適用しますか？ プレイ禁止設定は変更しません。'))return;try{await call('applyLessonPreset',p.id);await adminRefresh();notice('プリセットを適用しました。');}catch(e){error(e);}})]));
+  const active=(admin.presets||[]).find(p=>p.id===admin.activePresetId&&presetMatchesCurrent(p,a,s));
+  $('activePresetLabel').textContent='現在適用中：'+(active?active.title:'手動設定（プリセットの適用なし）');$('activePresetLabel').className=active?'preset-active':'preset-status';
+  table('presetTable',['プリセット','状態','問題セット','出題範囲','モード','制限時間','操作'],(admin.presets||[]).map(p=>{
+    const on=active?.id===p.id,status=document.createElement('span');status.className=on?'preset-active':'preset-status';status.textContent=on?'公開・適用中':'保存済み（未適用）';
+    const button=action(on?'適用中':'生徒に公開・適用',async()=>{
+      if(!confirm('「'+p.title+'」を全生徒に公開・適用しますか？ 現在の出題範囲、モード、解答時間を置き換えます。プレイ禁止設定は変更しません。'))return;
+      button.disabled=true;try{await call('applyLessonPreset',p.id);await adminRefresh();notice('「'+p.title+'」を全生徒に公開・適用しました。');}catch(e){error(e);}finally{button.disabled=on;}
+    });button.disabled=on;
+    return [p.title,status,p.assignmentId?(names.get(p.assignmentId)||'セット不明'):'全問題',p.assignmentId?(p.required?'指定のみ':'自由も可'):'自由',modesSummary(p.settings),timeSummary(p.settings),button];
+  }));
 }
-$('savePreset').onclick=async()=>{const title=$('presetName').value.trim();if(!title){error('プリセット名を入力してください。');return;}const b=$('savePreset');b.disabled=true;try{await call('saveLessonPreset',title);$('presetName').value='';await adminRefresh();notice('現在の公開条件を保存しました。');}catch(e){error(e);}finally{b.disabled=false;}};
+$('savePreset').onclick=async()=>{const title=$('presetName').value.trim();if(!title){error('プリセット名を入力してください。');return;}const b=$('savePreset');b.disabled=true;try{await call('saveLessonPreset',title);$('presetName').value='';await adminRefresh();notice('プリセットを保存しました。生徒の条件は変更していません。');}catch(e){error(e);}finally{b.disabled=false;}};
 /* Student preview uses the actual home/game UI with a temporary, non-persisting role. */
 $('openPreview').onclick=()=>{
   if(adminLoading||!state.admin)return;const select=$('previewStudent');select.replaceChildren(new Option('標準の生徒',''));
