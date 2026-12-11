@@ -279,10 +279,10 @@ console.log('PASS: preview storage/results isolation, safe form population for u
 
 // Dashboard has independent panels and the time settings shortcut always opens config.
 const navigationStart=html.indexOf('function updateTimeShortcut()'),navigationEnd=html.indexOf("$$('[data-tab]').forEach(b=>b.onclick",navigationStart);
-const routeIds=['dashboard','logs','classroom','bank','roster','classOverview','assignments','config','dashStudents','dashUnits','dashItems','goTimeSettings','overviewTimeSettings'];
+const routeIds=['dashboard','classroom','bank','roster','classOverview','assignments','config','dashStudents','dashUnits','dashItems','goTimeSettings','overviewTimeSettings'];
 const routeNodes=Object.fromEntries(routeIds.map(id=>[id,{hidden:true,scrollTop:100,setAttribute(k,v){this[k]=v;}}]));
 const navGroups={
-  '[data-tab]':['dashboard','logs','classroom','bank','roster'].map(tab=>({dataset:{tab},setAttribute(k,v){this[k]=v;}})),
+  '[data-tab]':['dashboard','classroom','bank','roster'].map(tab=>({dataset:{tab},setAttribute(k,v){this[k]=v;}})),
   '[data-class-tab]':['classOverview','assignments','config'].map(classTab=>({dataset:{classTab},setAttribute(k,v){this[k]=v;}})),
   '[data-dash-tab]':['dashStudents','dashUnits','dashItems'].map(dashTab=>({dataset:{dashTab},setAttribute(k,v){this[k]=v;}}))
 };
@@ -295,3 +295,21 @@ navigation.openDashboardTab('dashItems');assert.equal(routeNodes.dashItems.hidde
 assert.match(html,/#dashboard \.dashboard-pane \.table-wrap\{[^}]*min-height:240px[^}]*max-height:none/);
 assert.match(html,/id="config"[^>]*hidden/);
 console.log('PASS: independent dashboard tables, minimum vertical space and direct settings navigation');
+
+// Student history stays inside a native modal; opening it does not navigate away.
+assert.doesNotMatch(html,/data-tab="logs"/);
+assert.match(html,/<dialog id="logs" class="student-log-dialog"/);
+assert.doesNotMatch(html,/#goTimeSettings\s*\{/);
+const dialogNodes={logs:{open:false,showModal(){this.open=true;},close(){this.open=false;},addEventListener(k,f){this.listener=f;}},logStudent:{value:''},logDialogBody:{scrollTop:200},closeStudentLog:{},loadLogs:{},logDetail:{},logError:{}};
+let rendered=0,loads=0;
+const dialogStart=html.indexOf('function openStudentLog('),dialogEnd=html.indexOf('function logRate(',dialogStart);
+const popup=new Function('$','renderLogStudents','loadStudentLogs','let logPage=9,logRequest=0,detailRequest=0;'+html.slice(dialogStart,dialogEnd)+';return {openStudentLog,closeStudentLog};')(id=>dialogNodes[id],()=>rendered++,()=>loads++);
+popup.openStudentLog('student@school.example');assert.equal(dialogNodes.logs.open,true);assert.equal(dialogNodes.logStudent.value,'student@school.example');assert.equal(dialogNodes.logDialogBody.scrollTop,0);assert.equal(rendered,1);assert.equal(loads,1);
+popup.closeStudentLog();assert.equal(dialogNodes.logs.open,false);dialogNodes.logs.listener();assert.equal(dialogNodes.logDetail.hidden,true);
+const matchStart=html.indexOf('function presetMatchesCurrent('),matchEnd=html.indexOf('function renderClassroom(',matchStart);
+const matchPreset=new Function(html.slice(matchStart,matchEnd)+';return presetMatchesCurrent;')();
+const ps={assignmentId:'a',required:true,settings:{seconds:20,timePolicy:'fixed'}};
+assert.equal(matchPreset(ps,{id:'a',required:true},{seconds:20,timePolicy:'fixed'}),true);
+assert.equal(matchPreset(ps,{id:'a',required:false},{seconds:20,timePolicy:'fixed'}),false);
+assert.equal(matchPreset(ps,{id:'a',required:true},{seconds:25,timePolicy:'fixed'}),false);
+console.log('PASS: log modal without navigation, inactive button styling, preset exact match');
