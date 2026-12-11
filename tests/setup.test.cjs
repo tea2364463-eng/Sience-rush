@@ -244,13 +244,26 @@ assert.equal(u.run('getStudentPreview("student@school.example").questions.length
 assert.throws(()=>u.run('getStudentPreview("not-registered@school.example")'),/名簿/);
 // Presets persist current set, mode and time; applying does not lift individual/global bans.
 const savedPreset=u.run('saveLessonPreset("テスト授業")');
-assert.equal(u.run('getTeacherData().presets.length'),1);
+assert.equal(u.run('getTeacherData().presets.length'),1);assert.equal(u.run('getTeacherData().activePresetId'),'');
 u.run('pauseAssignment()');u.run('setAllPlayRestriction(true)');
 u.run('saveSettings('+JSON.stringify({...timeSettings,timePolicy:'free',allowedModes:'normal'})+')');
 u.run('applyLessonPreset('+JSON.stringify(savedPreset.id)+')');
 assert.equal(u.run('getTeacherData().allPlayBlocked'),true);
-assert.equal(u.run('getTeacherData().assignment.required'),true);
+assert.equal(u.run('getTeacherData().assignment.required'),true);assert.equal(u.run('getTeacherData().activePresetId'),savedPreset.id);
 assert.equal(u.run('getTeacherData().settings.allowedModes'),'normal,endless,review,practice,dungeon');
 u.run('setAllPlayRestriction(false)');u.run('pauseAssignment()');u.run('publishAssignment('+JSON.stringify(savedSet.id)+',false)');
 assert.equal(u.run('getTeacherData().assignment.required'),false);
 console.log('PASS: student preview with actual restrictions, preset persistence, apply, separate publication');
+
+// Only the explicitly applied preset is marked active; manual changes invalidate the match.
+assert.equal(u.run('getTeacherData().activePresetId'),'');
+u.run('applyLessonPreset('+JSON.stringify(savedPreset.id)+')');
+const alternate={...timeSettings,timePolicy:'free',allowedModes:'normal'};
+upgraded.sheets.LessonPresets.rows.push(['preset-second','別の授業','',false,JSON.stringify(alternate)]);
+assert.equal(u.run('getTeacherData().activePresetId'),savedPreset.id);
+u.run('applyLessonPreset("preset-second")');
+assert.equal(u.run('getTeacherData().activePresetId'),'preset-second');
+assert.equal(u.run('getTeacherData().assignment'),null);
+u.run('saveSettings('+JSON.stringify({...alternate,seconds:25})+')');
+assert.equal(u.run('getTeacherData().activePresetId'),'');
+console.log('PASS: saved vs active preset, switching and manual edits');
