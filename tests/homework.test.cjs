@@ -14,7 +14,7 @@ class Sheet{
   return {getValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>sheet.rows[r+i]?.[c+j]??''));},
    getValue(){return this.getValues()[0][0];},
    setValues(values){values.forEach((a,i)=>a.forEach((v,j)=>{sheet.rows[r+i]??=[];sheet.rows[r+i][c+j]=v;}));return this;},
-   setFontWeight(){return this;},
+   setFontWeight(){return this;},setValue(v){return this.setValues([[v]]);},
    createTextFinder(key){return {matchEntireCell(){return this;},findNext(){const i=sheet.rows.slice(r,r+n).findIndex(a=>a[c]===key);return i<0?null:{getRow:()=>r+i+1};}}}};
  }
 }
@@ -89,3 +89,45 @@ assert.equal(save(id,'p2',[q2('c1')]).progress.status,'02');
 assert.equal(getTask(id,0).correct,2);assert.equal(getTask(id,1).correct,1);
 assert.equal(records.Results.rows.length,2);
 console.log('PASS: JST boundaries, non-overlapping windows, publish freeze/revisions, five modes, normal-practice separation, retry and dedupe, class isolation, own result, teacher report, and separate period counts.');
+
+who='teacher';
+const labels=[periods[0],{...periods[1],label:'年始・延長',end:'2027-01-09T00:00'}];
+const edit={id,title:'冬休み課題・改',sourceId:'not-a-replacement',classes:['2年2組'],target:100,periods:labels};
+assert.throws(()=>context.homeworkEditPublished({...edit,periods:[labels[0]]}),/期間数/);
+assert.throws(()=>context.homeworkEditPublished({...edit,periods:[{...labels[0],start:'2026-12-31T00:00'},labels[1]]}),/開始時刻/);
+assert.throws(()=>context.homeworkEditPublished({...edit,periods:[labels[0],{...labels[1],end:'2027-01-07T00:00'}]}),/締切を早め/);
+context.homeworkEditPublished(edit);
+let teacher=context.homeworkTeacherList().tasks.find(a=>a.id===id);
+assert.equal(teacher.title,'冬休み課題・改');assert.equal(teacher.sourceId,'set-1');
+assert.equal(teacher.classes[0],'2年1組');assert.equal(teacher.target,75);
+assert.equal(context.homeworkTeacherReport(id).students[0].periods[0].correct,2);
+assert.equal(context.homeworkTeacherReport(id).students[0].periods[1].correct,1);
+context.homeworkSetArchived(id,true);
+assert.equal(context.homeworkTeacherList().tasks.find(a=>a.id===id).archived,true);
+assert.equal(context.homeworkTeacherReport(id).students[0].periods[0].correct,2);
+who='a';assert.equal(context.homeworkStudentList().tasks.length,0);assert.throws(()=>start(id,'p2'),/公開されて/);
+assert.equal(save(id,'p2',[q1('凝結')]).closed,true);assert.throws(()=>context.homeworkSetArchived(id,false),/teacher/);
+who='other';assert.throws(()=>save(id,'p2',[q1('凝結')]),/対象/);
+who='teacher';context.homeworkSetArchived(id,false);
+now=Date.parse('2027-01-08T12:00:00+09:00');who='a';
+assert.equal(start(id,'p2').questions.length,2);assert.equal(getTask(id,1).correct,1);
+who='teacher';
+const scratch=context.homeworkSaveDraft({...draft,title:'下書きのみ'});
+context.homeworkSetArchived(scratch,true);assert.throws(()=>context.homeworkSaveDraft({...draft,id:scratch}),/削除済み/);
+context.homeworkSetArchived(scratch,false);assert.equal(context.homeworkSaveDraft({...draft,id:scratch}),scratch);
+const mockState={user:{teacher:true},preview:null};let calls=0;
+const ui=vm.createContext({state:mockState,$:()=>({}),call:()=>{calls++;throw Error('demo must not write');}});
+const uiSource=read('HomeworkUI.html');
+vm.runInContext(uiSource.slice(uiSource.indexOf('const hwQueue'),uiSource.indexOf('async function hwFlush'))+
+ '\nglobalThis.record=hwRecord;globalThis.summary=hwDemoProgress;',ui);
+const demo={homework:{id,periodId:'p2',demoIndex:new Map([['q1:1',0],['q2:1',1]])}};
+const demoTask={id,total:2,target:75},demoPeriod={id:'p2'};
+assert.equal(ui.summary(demoTask,demoPeriod).percent,0);
+ui.record(demo,q1('蒸発','wrong'));ui.record(demo,q1('凝結'));ui.record(demo,q1('蒸発','wrong'));
+assert.equal(ui.summary(demoTask,demoPeriod).percent,50);
+mockState.preview={email:'a@example.test'};mockState.user.teacher=false;
+assert.equal(ui.summary(demoTask,demoPeriod).percent,0);
+ui.record(demo,q2('c1'));assert.equal(ui.summary(demoTask,demoPeriod).status,'02');assert.equal(calls,0);
+mockState.preview=null;mockState.user.teacher=true;
+assert.equal(ui.summary(demoTask,demoPeriod).status,'20');
+console.log('PASS: teacher and student-preview scores update locally without RPC, frozen problems, editable published metadata, deadline extension, archive/restore and authorization.');

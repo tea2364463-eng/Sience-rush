@@ -255,7 +255,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <small>旧記録には開始・終了時刻や入力内容がないため、受信日時など取得できた情報だけを表示します。学習時間は解答に要した時間の合計です。</small>
 </div></dialog>
 <div id="homeworkAdmin" data-admin-panel class="panel stack" hidden>
-<div class="row between"><h2>課題の配布と結果</h2><button id="hwRefreshTeacher" type="button">更新</button></div>
+<div class="row between"><h2>課題の配布と結果</h2><button id="hwRefreshTeacher" type="button">更新</button><label class="check"><input type="checkbox" id="hwShowArchived">削除済みを表示</label></div>
 <p class="muted">問題セットは練習用として従来どおり公開できます。評価用の課題には、公開時点の問題の版が固定されます。</p>
 <div id="hwTeacherList" class="table-wrap"></div>
 <section id="hwReport" class="stack" hidden><div class="row between"><h3 id="hwReportTitle"></h3><label>集計するクラス<select id="hwReportClass"></select></label></div>
@@ -268,7 +268,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <label>対象クラス（複数選択可）<select id="hwClasses" multiple size="4" required></select></label>
 <label>目標到達率（任意・％）<input id="hwTarget" type="number" min="0" max="100" step="1"></label></div>
 <h3>解答できる期間</h3><p class="muted">例：年内なら、締切を1月1日 00:00に設定します。複数の期間は重ねず、別集計にします。</p>
-<div id="hwPeriods" class="stack"></div><div class="row"><button id="hwAddPeriod" type="button">期間を追加</button><button type="submit" value="draft">下書きを保存</button><button type="submit" class="primary" value="publish">課題を公開</button></div>
+<p class="muted" id="hwEditHint"></p><div id="hwPeriods" class="stack"></div><div class="row"><button id="hwAddPeriod" type="button">期間を追加</button><button id="hwSaveButton" type="submit" value="draft">下書きを保存</button><button id="hwPublishButton" type="submit" class="primary" value="publish">課題を公開</button></div>
 </form></div>
 <div id="bank" data-admin-panel class="panel stack" hidden>
 <h3>問題を登録・編集</h3><form id="questionForm" class="stack"><div class="grid"><label>学年<select name="grade"><option>1</option><option selected>2</option><option>3</option></select></label><label>単元<input name="unit" required maxlength="60"></label><label>難易度<select name="difficulty"><option value="1">基本</option><option value="2">標準</option><option value="3">発展</option></select></label></div>
@@ -304,7 +304,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.0 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.1 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -1083,7 +1083,7 @@ function finish(){
   show('result');$('resultTitle').textContent=g.endReason==='blocked'?'プレイ禁止により演習終了':g.mode==='dungeon'&&g.bosses===3?'DUNGEON CLEAR！':g.endReason==='timeout'?(g.mode==='endless'?'TIME OVER / '+g.correct+'問正解':'TIME OVER / 演習終了'):g.endReason==='quit'||g.endReason==='skip'?(g.mode==='endless'?'ENDLESS / 記録 '+g.correct+'問':'MISSION END'):g.mode==='practice'?'練習完了':g.mode==='endless'?'ENDLESS / 記録 '+g.correct+'問':'MISSION COMPLETE';
   $('metrics').replaceChildren(metric('解答数',g.answered),metric('初回正答率',rate(g.first,g.answered)),metric('正解数',g.correct),metric('最大コンボ',g.best),metric('スコア',g.mode==='practice'?'対象外':g.score.toLocaleString('ja-JP')));if(g.mode==='dungeon')$('metrics').append(metric('ボス討伐',g.bosses+' / 3'));if(!g.homework)awardTitles(g);
   if(g.homework&&g.endReason==='homeworkClosed')$('resultTitle').textContent='課題の受付が終了しました';
-  $('resultText').textContent=g.homework?(state.preview||state.user.teacher?'課題の試遊記録は保存されません。':'この画面は今回の演習結果です。期間全体の到達率はホームの「課題」で確認できます。'):g.endReason==='blocked'?'教員によりプレイが制限されました。解答済みの記録は自動送信されます。':(state.preview||state.user.teacher)?'試遊は学習記録に保存されません。':'学習記録は自動送信されます。';
+  $('resultText').textContent=g.homework?(state.preview||state.user.teacher?'試遊の到達率はホームの「課題」で確認できます。このタブだけの表示で、生徒の成績には保存されません。':'この画面は今回の演習結果です。期間全体の到達率はホームの「課題」で確認できます。'):g.endReason==='blocked'?'教員によりプレイが制限されました。解答済みの記録は自動送信されます。':(state.preview||state.user.teacher)?'試遊は学習記録に保存されません。':'学習記録は自動送信されます。';
   $('misses').replaceChildren();for(const q of g.missed.values()){const div=document.createElement('div');div.className='review-item';const b=document.createElement('b');b.textContent=q.answer;const p=document.createElement('p');p.textContent=q.question;const sm=document.createElement('small');sm.textContent=q.explanation;div.append(p,b);const correct=q.choices?.find(c=>c.correct),src=correct&&imageCache.get(choiceImageKey(q,correct));if(src){const img=document.createElement('img');img.className='review-choice-image';img.src=src;img.alt='正解の選択肢画像';div.append(img);}div.append(sm);$('misses').append(div);}if(!g.missed.size)$('misses').textContent='復習対象なし';
   $('again').disabled=!!state.playBlocked||!Core.modeAllowed(g.mode,state.settings,state.user.teacher);$('reviewNow').disabled=!!state.playBlocked||!Core.modeAllowed('review',state.settings,state.user.teacher)||!g.missed.size;void flush();
 }

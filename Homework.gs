@@ -20,7 +20,7 @@ function homeworkDate_(v){
   return time;
 }
 function homeworkCatalog_(db){
-  return optionalRows_(db,'Homework').map((r,i)=>({r,row:i+2})).filter(x=>x.r[0]).map(({r,row})=>({row,id:String(r[0]),title:String(r[1]),sourceId:String(r[2]),classes:JSON.parse(String(r[3])),periods:JSON.parse(String(r[4])),target:r[5]===''?null:Number(r[5]),refs:JSON.parse(String(r[6])),publishedAt:Number(r[7])||0}));
+  return optionalRows_(db,'Homework').map((r,i)=>({r,row:i+2})).filter(x=>x.r[0]).map(({r,row})=>({row,id:String(r[0]),title:String(r[1]),sourceId:String(r[2]),classes:JSON.parse(String(r[3])),periods:JSON.parse(String(r[4])),target:r[5]===''?null:Number(r[5]),refs:JSON.parse(String(r[6])),publishedAt:Math.abs(Number(r[7])||0)>1?Math.abs(Number(r[7])):0,archived:Number(r[7])<0}));
 }
 function homeworkFind_(db,id){
   const a=homeworkCatalog_(db).find(x=>x.id===homeworkId_(id));
@@ -57,6 +57,7 @@ function homeworkSaveDraft(input){
     const source=assignments_(db).find(s=>s.id===sourceId);if(!source?.questionIds.length)throw Error('元の問題セットがありません。');
     const all=homeworkCatalog_(db),i=all.findIndex(a=>a.id===id);
     if(input.id&&i<0)throw Error('下書きが見つかりません。');
+    if(all[i]?.archived)throw Error('削除済みの下書きは復元してから編集してください。');
     if(all[i]?.publishedAt)throw Error('公開済みの課題は変更できません。新しい課題を作成してください。');
     const sheet=ensureOptionalSheet_(db,'Homework');
     const row=[cell_(id),cell_(title),cell_(sourceId),JSON.stringify(classes),JSON.stringify(periods),target??'','[]',0];
@@ -69,7 +70,7 @@ function homeworkPublish(id){
   return withLock_(()=>{
     const all=homeworkCatalog_(db),i=all.findIndex(a=>a.id===homeworkId_(id)),a=all[i];
     if(!a)throw Error('下書きがありません。');
-    if(a.publishedAt)throw Error('公開済みです。');
+    if(a.archived||a.publishedAt)throw Error('この下書きは公開できません。');
     const now=Date.now();
     if(a.periods[0].start<now)throw Error('公開は最初の期間が始まる前に行ってください。');
     const source=assignments_(db).find(s=>s.id===a.sourceId);
@@ -81,9 +82,52 @@ function homeworkPublish(id){
     return homeworkPublic_({...a,refs,publishedAt:now});
   });
 }
+/**
+ * The last column also encodes a reversible removal without changing the prior sheet schema:
+ * 0 = draft, -1 = archived draft, positive = published, negative timestamp = archived published.
+ */
+function homeworkSetArchived(id,archived){
+  const db=db_();identity_(db,true);
+  if(typeof archived!=='boolean')throw Error('公開状態が不正です。');
+  return withLock_(()=>{
+    const a=homeworkFind_(db,id);
+    db.getSheetByName('Homework').getRange(a.row,8).setValue(archived?-(a.publishedAt||1):a.publishedAt);
+    return true;
+  });
+}
+function homeworkEditPublished(input){
+  const db=db_();identity_(db,true);
+  const title=plain_(input.title,100,true);
+  return withLock_(()=>{
+    const a=homeworkFind_(db,input.id),now=Date.now();
+    if(!a.publishedAt||a.archived)throw Error('公開中の課題を選択してください。');
+    if(!Array.isArray(input.periods)||input.periods.length!==a.periods.length)throw Error('公開後は期間数を変更できません。');
+    const started=a.periods.some(p=>p.start<=now);
+    const classes=started?a.classes:Array.from(new Set(Array.isArray(input.classes)?input.classes.map(x=>String(x).trim()):[]));
+    const target=started?a.target:(input.target===''||input.target==null?null:Number(input.target));
+    if(!started){
+      const valid=new Set(Array.from(homeworkRoster_(db).values(),p=>p.className));
+      if(!classes.length||classes.some(c=>!valid.has(c)))throw Error('名簿に登録された対象クラスを選んでください。');
+      if(target!==null&&(!Number.isInteger(target)||target<0||target>100))throw Error('目標到達率は0〜100％です。');
+    }
+    const periods=a.periods.map((old,i)=>{
+      const f=input.periods[i],label=plain_(f.label,40,true);
+      const start=homeworkDate_(f.start),end=homeworkDate_(f.end);
+      if(old.start<=now&&(start!==old.start||end<old.end))throw Error('開始済みの期間は開始時刻を変更したり締切を早めたりできません。');
+      if(old.start>now&&start<=now)throw Error('まだ始まっていない期間は、今より後の開始時刻にしてください。');
+      if(end<=start)throw Error('締切は開始より後にしてください。');
+      return {id:old.id,label,start,end};
+    });
+    if(periods.some((p,i)=>i>0&&p.start<periods[i-1].end))throw Error('期間が重なっています。');
+    // Only editable fields are written. In particular refs, publication date and period IDs stay intact.
+    const s=db.getSheetByName('Homework');
+    s.getRange(a.row,2,1,5).setValues([[cell_(title),cell_(a.sourceId),JSON.stringify(classes),JSON.stringify(periods),target??'']]);
+    return homeworkPublic_({...a,title,classes,periods,target});
+  });
+}
 function homeworkTeacherList(){
   const db=db_();identity_(db,true);
-  return {tasks:homeworkCatalog_(db).map(a=>({...homeworkPublic_(a),sourceId:a.sourceId,classes:a.classes,publishedAt:a.publishedAt})),sets:assignments_(db),classes:Array.from(new Set(Array.from(homeworkRoster_(db).values(),p=>p.className))).sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}))};
+  return {serverNow:Date.now(),tasks:homeworkCatalog_(db).map(a=>({...homeworkPublic_(a),sourceId:a.sourceId,classes:a.classes,publishedAt:a.publishedAt,archived:a.archived})),sets:assignments_(db),classes:Array.from(new Set(Array.from(homeworkRoster_(db).values(),p=>p.className))).sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}))};
 }
 function homeworkMarks_(a,value){
   const s=String(value??'');
@@ -106,9 +150,9 @@ function homeworkMarksFor_(db,a,p,email){
 function homeworkPeriod_(a,id){
   const p=a.periods.find(x=>x.id===homeworkId_(id));if(!p)throw Error('課題の期間が見つかりません。');return p;
 }
-function homeworkAccess_(db,user,id,previewEmail){
-  const a=homeworkFind_(db,id);
-  if(!a.publishedAt)throw Error('課題は公開されていません。');
+function homeworkAccess_(db,user,id,previewEmail,loaded,allowArchived=false){
+  const a=loaded||homeworkFind_(db,id);
+  if(!a.publishedAt||a.archived&&!allowArchived)throw Error('課題は公開されていません。');
   const email=user.teacher&&previewEmail?String(previewEmail).toLowerCase():user.email;
   const who=homeworkRoster_(db).get(email);
   if(!user.teacher&&previewEmail)throw Error('試遊は教員専用です。');
@@ -121,7 +165,7 @@ function homeworkStudentList(previewEmail){
   if(previewEmail&&!user.teacher)throw Error('試遊は教員専用です。');
   const email=user.teacher&&previewEmail?String(previewEmail).toLowerCase():user.email;
   const who=homeworkRoster_(db).get(email),now=Date.now();
-  const visible=homeworkCatalog_(db).filter(a=>a.publishedAt&&(user.teacher&&!previewEmail||who&&a.classes.includes(who.className)));
+  const visible=homeworkCatalog_(db).filter(a=>a.publishedAt&&!a.archived&&(user.teacher&&!previewEmail||who&&a.classes.includes(who.className)));
   // This endpoint returns only the signed-in student's progress, or a teacher's explicit non-saving preview.
   const taskIds=new Set(visible.map(a=>a.id)),suffix='|'+email,values=new Map();
   if(taskIds.size)for(const r of optionalRows_(db,'HomeworkProgress')){
@@ -157,7 +201,9 @@ function homeworkSolutions_(db,a){
 function homeworkSaveAnswers(input){
   const received=Date.now(),db=db_(),user=identity_(db,false);
   if(user.teacher)throw Error('教員の試遊記録は保存されません。');
-  const {a,email}=homeworkAccess_(db,user,input.id),p=homeworkPeriod_(a,input.periodId);
+  const savedTask=homeworkFind_(db,input.id);
+  const {a,email}=homeworkAccess_(db,user,input.id,'',savedTask,true),p=homeworkPeriod_(a,input.periodId);
+  if(a.archived)return {saved:false,closed:true};
   if(received<p.start||received>=p.end)return {saved:false,closed:true};
   if(!Array.isArray(input.events)||!input.events.length||input.events.length>8)throw Error('課題の解答件数が不正です。');
   const byKey=new Map(a.refs.map(([id,rev],i)=>[imageKey_(id,rev),i])),solutions=homeworkSolutions_(db,a);
@@ -176,6 +222,8 @@ function homeworkSaveAnswers(input){
     return [i,correct?2:1];
   });
   return withLock_(()=>{
+    const current=homeworkFind_(db,a.id);
+    if(current.archived)return {saved:false,closed:true};
     const s=ensureOptionalSheet_(db,'HomeworkProgress'),key=homeworkKey_(a,p,email),row=homeworkRow_(s,key);
     const before=homeworkMarks_(a,row?s.getRange(row,2).getValue():''),next=before.split('');
     for(const [i,mark] of changes)next[i]=String(Math.max(Number(next[i]),mark)); // retries never erase mastery
