@@ -163,6 +163,18 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 .preset-active{font-weight:700;color:var(--accent)}
 .preset-status{font-weight:700}
 @media(max-width:600px){.student-log-dialog{width:98vw;max-width:98vw;height:96dvh;max-height:96dvh}.student-log-dialog .log-dialog-body{padding:8px}.student-log-dialog .log-toolbar label{min-width:110px}}
+
+/* Answer confirmation is a decorative overlay, not part of the game clock. */
+#answerFx{position:absolute;inset:0;z-index:5;overflow:hidden;pointer-events:none}
+.answer-fx-word{position:absolute;left:var(--start-x);top:var(--start-y);max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-weight:950;font-size:clamp(17px,4vw,42px);line-height:1.25;text-shadow:0 1px 4px #031223,0 0 15px #48dffc,0 0 28px #6eead6;will-change:transform,opacity;animation:answer-fly-good .42s cubic-bezier(.24,.66,.3,1) both}
+.answer-fx-miss{color:#fff0e6;text-shadow:0 1px 4px #112,0 0 12px #ff886b;animation-name:answer-fly-miss}
+.answer-fx-crack{position:absolute;left:var(--hit-x);top:var(--hit-y);width:clamp(45px,12vw,120px);aspect-ratio:1;border:2px solid #baf9ff;border-radius:28%;box-shadow:0 0 16px #affcff,inset 0 0 12px #a3e9ff;animation:answer-impact .23s .19s ease-out both}
+.answer-fx-shard{position:absolute;left:var(--hit-x);top:var(--hit-y);width:var(--size);height:var(--size);background:linear-gradient(145deg,#fff,#97efff 54%,#66d9e888);clip-path:polygon(5% 5%,100% 22%,35% 96%);filter:drop-shadow(0 0 5px #64eeff);animation:answer-shard .23s .19s ease-out both}
+@keyframes answer-fly-good{0%{transform:translate(-50%,-50%) scale(1.18);opacity:1}46%{transform:translate(-50%,-50%) translate(var(--dx),var(--dy)) scale(.39);opacity:1}70%,100%{transform:translate(-50%,-50%) translate(var(--dx),var(--dy)) scale(.22);opacity:0}}
+@keyframes answer-fly-miss{0%{transform:translate(-50%,-50%) scale(1.12);opacity:1}47%{transform:translate(-50%,-50%) translate(var(--dx),var(--dy)) scale(.43);opacity:1}78%{transform:translate(-50%,-50%) translate(var(--back-x),var(--back-y)) scale(.73);opacity:.86}100%{transform:translate(-50%,-50%) scale(.9);opacity:0}}
+@keyframes answer-impact{0%{transform:translate(-50%,-50%) scale(.35) rotate(12deg);opacity:0}15%{opacity:.95}100%{transform:translate(-50%,-50%) scale(1.7) rotate(-8deg);opacity:0}}
+@keyframes answer-shard{0%{opacity:0;transform:translate(-50%,-50%) scale(.5) rotate(0deg)}16%{opacity:.95}100%{opacity:0;transform:translate(-50%,-50%) translate(var(--shard-x),var(--shard-y)) scale(.2) rotate(var(--spin))}}
+@media(prefers-reduced-motion:reduce){#answerFx{display:none!important}}
 </style>
 </head>
 <body>
@@ -196,7 +208,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <label id="countLabel">問題数<input id="count" type="number" min="1" max="100" step="1"></label>
 </div>
 <div id="endlessInfo" class="muted" hidden></div><div id="dungeonInfo" class="muted" hidden>3体のボスを順番に攻略。正答・速度・連続正答で攻撃力が上昇し、次のボスへ進むと時間が短くなります。</div>
-<div class="row"><label class="check"><input id="sound" type="checkbox">効果音</label><label class="check"><input id="bgm" type="checkbox">BGM（時間演出）</label><label class="check"><input id="motion" type="checkbox" checked>接近・ボス演出</label></div>
+<div class="row"><label class="check"><input id="sound" type="checkbox">効果音</label><label class="check"><input id="bgm" type="checkbox">BGM（時間演出）</label><label class="check"><input id="motion" type="checkbox" checked>接近・ボス演出</label><label class="check"><input id="answerMotion" type="checkbox" checked>解答の演出</label></div>
 <div class="row between"><div class="row"><span id="poolCount" class="muted"></span><button id="refreshAssignment" type="button">指定・利用制限を更新</button></div><button class="primary" id="start">START MISSION →</button></div>
 </div>
 <div class="panel stack"><div class="row between"><div><span class="tag">ACHIEVEMENTS</span><h3>称号コレクション <span id="titleCount"></span></h3></div><button id="syncTitles">記録を同期</button></div><div id="titleStats" class="grid"></div><details><summary>称号の一覧</summary><div id="titleList" class="title-list"></div></details></div>
@@ -205,6 +217,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <section id="game" class="page" hidden>
 <div class="arena">
 <canvas id="scene" aria-hidden="true"></canvas>
+<div id="answerFx" aria-hidden="true"></div>
 <div class="stack">
 <div class="hud"><div><small>QUESTION</small><br><strong id="number">01</strong></div><div style="text-align:center"><small id="timerLabel">TIME REMAINING</small><br><strong id="timer" class="time">30</strong></div><div style="text-align:right"><small>COMBO / SCORE</small><br><strong id="combo">0</strong> / <span id="score">0</span></div></div>
 <div class="bar" id="timeTrack"><div id="timebar"></div></div>
@@ -273,7 +286,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.2</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.3</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -292,7 +305,7 @@ const call=(name,...args)=>new Promise((resolve,reject)=>{google.script.run.with
 const error=e=>{$('error').textContent=e?String(e.message||e):'';};
 const notice=s=>{$('notice').textContent=s||'';};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
-function show(id){if(id!=='game'){BossMotion.stop();stopBgm();stopPlayWatch();}state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');}
+function show(id){if(id!=='game'){clearAnswerFx();BossMotion.stop();stopBgm();stopPlayWatch();}state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');}
 function readLocal(key,fallback){if(state.preview)return fallback;try{return JSON.parse(localStorage.getItem('science-core:'+state.user.email+':'+key))??fallback;}catch(e){return fallback;}}
 function writeLocal(key,value){if(state.preview)return true;try{localStorage.setItem('science-core:'+state.user.email+':'+key,JSON.stringify(value));return true;}catch(e){return false;}}
 function persist(){const ok=writeLocal('pending',state.queue);$('sync').textContent=state.queue.length?'未送信 '+state.queue.length+'件'+(ok?'（端末に保持）':'（再読み込みしないでください）'):'記録同期済み';$('retrySave').hidden=!state.queue.length;$('syncRetry').hidden=!state.queue.some(b=>b.ready!==false);}
@@ -494,26 +507,49 @@ function revealChoices(g){
 }
 function nextQuestion(){
   const g=state.game;if(!g||g.phase==='finished')return;
-  clearTimeout(g.timerId);cancelAnimationFrame(g.frame);
+  clearTimeout(g.timerId);g.timerId=0;stopQuestionClock(g);clearAnswerFx();
   if(!Core.repeat(g.mode)&&g.answered>=g.total){g.endReason='complete';finish();return;}
   if(!g.deck.length)g.deck=Core.deck(g.pool,g.ordered,g.question?.id);
-  g.question=g.deck.shift();composing=false;compositionEnded=0;g.wrong=0;g.wrongAnswers=[];g.phase='active';g.lastSecond=null;
+  g.question=g.deck.shift();composing=false;compositionEnded=-Infinity;g.wrong=0;g.wrongAnswers=[];g.phase='active';g.lastSecond=null;
   g.duration=Core.duration(g.mode,g.base,g.correct,state.settings,g.bosses);
-  g.started=performance.now();g.deadline=g.duration===null?Infinity:g.started+g.duration*1000;
+  g.questionSerial=(g.questionSerial||0)+1;g.paintFailed=false;
   $('number').textContent=String(g.answered+1).padStart(2,'0')+(Core.repeat(g.mode)?'':' / '+g.total);
   $('stage').textContent=g.question.grade+'年 / '+g.question.unit+' / '+['','基本','標準','発展'][g.question.difficulty];
   $('prompt').textContent=g.question.question;const img=$('questionImage'),src=imageCache.get(imageKey(g.question));img.hidden=!src;img.parentElement.classList.toggle('has-image',!!src);if(src)img.src=src;else img.removeAttribute('src');$('combo').textContent=g.combo;$('score').textContent=g.score;
   $('answer').value='';$('answer').disabled=false;$('submit').disabled=false;$('skip').disabled=false;$('next').hidden=true;
-  $('feedback').className='';$('feedback').textContent=g.question.choices?.length?'正しい選択肢を選ぼう。':'用語を思い出して入力しよう。';$('skip').textContent=g.mode==='practice'?'正解を見る':'パス';$('timeTrack').hidden=!Core.timed(g.mode);$('timerLabel').textContent=g.mode==='practice'?'FREE PRACTICE':'TIME REMAINING';renderBoss(g);if(g.mode==='dungeon')draw(1,'active');renderChoices(g);if(!g.question.choices?.length)$('answer').focus();
-  updateBgmButton();$('bgmToggle').hidden=!Core.timed(g.mode);startBgm();tick();
+  $('feedback').className='';$('feedback').textContent=g.question.choices?.length?'正しい選択肢を選ぼう。':'用語を思い出して入力しよう。';$('skip').textContent=g.mode==='practice'?'正解を見る':'パス';$('timeTrack').hidden=!Core.timed(g.mode);$('timerLabel').textContent=g.mode==='practice'?'FREE PRACTICE':'TIME REMAINING';renderBoss(g);if(g.mode==='dungeon')paintQuestion(g,1,'active');renderChoices(g);if(!g.question.choices?.length)$('answer').focus();
+  g.started=performance.now();g.deadline=g.duration===null?Infinity:g.started+g.duration*1000;
+  updateBgmButton();$('bgmToggle').hidden=!Core.timed(g.mode);startBgm();
+  const serial=g.questionSerial;
+  if(Core.timed(g.mode))armQuestionDeadline(g,serial);
+  tick(g,serial);
 }
-function tick(){
-  const g=state.game;if(!g||g.phase!=='active')return;
-  if(!Core.timed(g.mode)){$('timer').textContent='∞';$('timer').classList.remove('urgent');draw(1,'active');return;}
+function stopQuestionClock(g){
+  cancelAnimationFrame(g.frame);g.frame=0;
+  clearTimeout(g.deadlineTimer);g.deadlineTimer=0;
+}
+function isCurrentQuestion(g,serial){return state.game===g&&g.phase==='active'&&g.questionSerial===serial;}
+function paintQuestion(g,ratio,phase){
+  if(g.paintFailed)return;
+  try{draw(ratio,phase);}
+  catch(e){g.paintFailed=true;console.warn('背景を描画できません。計時と演習は継続します。',e);}
+}
+function armQuestionDeadline(g,serial){
+  g.deadlineTimer=setTimeout(()=>{
+    if(!isCurrentQuestion(g,serial))return;
+    if(performance.now()<g.deadline){armQuestionDeadline(g,serial);return;}
+    settle('timeout');
+  },Math.max(1,Math.ceil(g.deadline-performance.now())));
+}
+function tick(g,serial){
+  if(!isCurrentQuestion(g,serial))return;
+  if(!Core.timed(g.mode)){$('timer').textContent='∞';$('timer').classList.remove('urgent');paintQuestion(g,1,'active');return;}
   const left=Math.max(0,g.deadline-performance.now()),ratio=left/(g.duration*1000),seconds=Math.ceil(left/1000);
   $('timer').textContent=seconds;$('timer').classList.toggle('urgent',seconds<=5);$('timebar').style.transform='scaleX('+ratio+')';$('timebar').style.background=seconds<=5?'var(--danger)':'var(--accent)';
   if(g.lastSecond!==seconds&&seconds<=5&&seconds>0)tone(300+seconds*35,65);g.lastSecond=seconds;
-  if(g.mode!=='dungeon')draw(ratio,'active');if(left<=0){settle('timeout');return;}g.frame=requestAnimationFrame(tick);
+  if(left<=0){settle('timeout');return;}
+  g.frame=requestAnimationFrame(()=>tick(g,serial));
+  if(g.mode!=='dungeon')paintQuestion(g,ratio,'active');
 }
 // Original pixel sprites. Every pose is redrawn from independent body parts at 96x96.
 function bossPose(elapsed,hitElapsed,dead,motion=true){
@@ -670,21 +706,59 @@ function draw(ratio,phase){
   ctx.lineWidth=Math.max(2,6*z);ctx.strokeStyle=phase==='correct'?'#55e0c2':warning?'#74352e':'#2a7482';ctx.strokeRect(cx-gw,cy-gh,gw*2,gh*2);
   if(warning||phase==='correct'){const glow=ctx.createRadialGradient(cx,cy,Math.min(w,h)*.25,cx,cy,Math.max(w,h)*.7);glow.addColorStop(0,'transparent');glow.addColorStop(1,phase==='correct'?'#36d9b844':'#ff4b3f66');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);}
 }
-let composing=false,compositionEnded=0;
+let answerFxTimer=0;
+function clearAnswerFx(){
+  clearTimeout(answerFxTimer);answerFxTimer=0;
+  $('answerFx').replaceChildren();
+}
+function playAnswerFx(answer,correct){
+  clearAnswerFx();
+  if(!answer||!$('answerMotion').checked||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const fx=$('answerFx'), frame=fx.getBoundingClientRect(), input=$('answer').getBoundingClientRect();
+  if(!frame.width||!frame.height)return;
+  const startX=Math.max(0,Math.min(frame.width,input.left+input.width/2-frame.left)),startY=Math.max(0,Math.min(frame.height,input.top+input.height/2-frame.top));
+  const hitX=frame.width*.5,hitY=frame.height*.47,dx=hitX-startX,dy=hitY-startY;
+  const word=document.createElement('span');word.className='answer-fx-word'+(correct?'':' answer-fx-miss');
+  const glyphs=Array.from(answer);word.textContent=glyphs.length>22?glyphs.slice(0,22).join('')+'…':answer;
+  for(const [key,val] of Object.entries({'--start-x':startX,'--start-y':startY,'--dx':dx,'--dy':dy,'--back-x':dx*.3,'--back-y':dy*.3}))word.style.setProperty(key,val+'px');
+  fx.append(word);
+  if(correct){
+    const piece=(type)=>{
+      const el=document.createElement('i');el.className=type;
+      el.style.setProperty('--hit-x',hitX+'px');el.style.setProperty('--hit-y',hitY+'px');fx.append(el);
+      return el;
+    };
+    piece('answer-fx-crack');
+    const radius=Math.min(frame.width,frame.height)*.31;
+    for(let i=0;i<10;i++){
+      const sh=piece('answer-fx-shard'), angle=i*Math.PI/5+.11, dist=radius*(.63+(i%3)*.19);
+      sh.style.setProperty('--size',(8+(i%4)*4)+'px');
+      sh.style.setProperty('--shard-x',Math.cos(angle)*dist+'px');
+      sh.style.setProperty('--shard-y',Math.sin(angle)*dist+'px');
+      sh.style.setProperty('--spin',(i%2?-1:1)*(70+i*14)+'deg');
+    }
+  }
+  answerFxTimer=setTimeout(clearAnswerFx,450);
+}
+let composing=false,compositionEnded=-Infinity;
 $('answer').addEventListener('compositionstart',()=>{composing=true;});
 $('answer').addEventListener('compositionend',()=>{composing=false;compositionEnded=performance.now();});
 $('answer').addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||composing||e.keyCode===229||performance.now()-compositionEnded<70)return;e.preventDefault();submit();}});
 function submit(){
   const g=state.game;if(!g||g.phase!=='active'||composing||g.question.choices?.length)return;
-  if(performance.now()>=g.deadline){settle('timeout');return;}
+  const submittedAt=performance.now();
+  if(submittedAt>=g.deadline){settle('timeout','',submittedAt);return;}
   const answer=$('answer').value.trim();if(!answer)return;
-  if(Core.matches(g.question,answer)){settle('correct',answer);return;}
+  if(Core.matches(g.question,answer)){settle('correct',answer,submittedAt,true);return;}
+  try{playAnswerFx(answer,false);}catch(_){}
   g.wrong=Math.min(1000,g.wrong+1);if((g.wrongAnswers??=[]).length<5)g.wrongAnswers.push(answer);g.combo=0;$('combo').textContent=0;$('feedback').className='bad';$('feedback').textContent='違う用語です。時間内にもう一度！';tone(170,120);$('answer').select();
 }
-function settle(status,answer=''){
+function settle(status,answer='',submittedAt=performance.now(),animateAnswer=false){
   const g=state.game;if(!g||g.phase!=='active')return;
-  g.phase='feedback';stopBgm();cancelAnimationFrame(g.frame);revealChoices(g);const correct=status==='correct',first=correct&&g.wrong===0;
-  const ms=Math.min(180000,Math.max(0,Math.round(performance.now()-g.started))),seconds=g.duration||0;
+  g.phase='feedback';stopBgm();stopQuestionClock(g);clearAnswerFx();revealChoices(g);const correct=status==='correct',first=correct&&g.wrong===0;
+  const ms=Math.min(180000,Math.max(0,Math.round(submittedAt-g.started))),seconds=g.duration||0;
+  if(status==='timeout'){$('timer').textContent='0';$('timebar').style.transform='scaleX(0)';}
+  if(animateAnswer&&correct)try{playAnswerFx(answer,true);}catch(_){}
   g.answered++;
   if(correct){g.correct++;g.combo=first?g.combo+1:0;g.best=Math.max(g.best,g.combo);}else g.combo=0;
   let earned=Core.score(correct,g.wrong,g.combo,ms,seconds),bossDefeated=0,hit='';
@@ -702,12 +776,13 @@ function settle(status,answer=''){
   record(g,{id:g.question.id,revision:g.question.revision,seq:g.answered,answeredAt:Date.now(),wrongAnswers:g.wrongAnswers||[],answer,status,wrong:g.wrong,ms,duration:seconds,combo:g.combo,bossDefeated,clear:g.mode==='normal'&&ended&&status==='correct'&&g.correct===g.total});
   $('combo').textContent=g.combo;$('score').textContent=g.score.toLocaleString('ja-JP');$('answer').disabled=true;$('submit').disabled=true;$('skip').disabled=true;
   $('feedback').className=correct?'good':'bad';$('feedback').textContent=(correct?(g.mode==='practice'?'正解！ ': '突破！ +'+earned+'点'+(bossDefeated?' / ボス討伐！':'')+'　'):status==='timeout'?'TIME OVER — ':g.mode==='practice'?'正解を見る — ':'パス — ')+'正解：'+g.question.answer+(g.question.explanation?'　'+g.question.explanation:'');
-  draw(correct||g.mode==='practice'?1:0,correct?'correct':g.mode==='practice'?'active':'timeout');tone(correct?880:130,180);
-  const advance=()=>{if(g.phase!=='feedback')return;clearTimeout(g.timerId);if(ended)finish();else nextQuestion();};
+  paintQuestion(g,correct||g.mode==='practice'?1:0,correct?'correct':g.mode==='practice'?'active':'timeout');tone(correct?880:130,180);
+  const serial=g.questionSerial;
+  const advance=()=>{if(state.game!==g||g.phase!=='feedback'||g.questionSerial!==serial)return;clearTimeout(g.timerId);g.timerId=0;if(ended)finish();else nextQuestion();};
   $('next').hidden=false;$('next').textContent=ended?'結果へ ↵':'次へ ↵';$('next').onclick=advance;$('next').focus();
   if(correct&&g.mode!=='practice'){
     const began=performance.now();
-    const animate=()=>{if(g.phase!=='feedback')return;const t=Math.min(1,(performance.now()-began)/650);draw(1-t,'correct');if(t<1)g.frame=requestAnimationFrame(animate);};
+    const animate=()=>{if(state.game!==g||g.phase!=='feedback'||g.questionSerial!==serial)return;const t=Math.min(1,(performance.now()-began)/650);paintQuestion(g,1-t,'correct');if(t<1&&!g.paintFailed)g.frame=requestAnimationFrame(animate);};
     if(g.mode!=='dungeon'&&$('motion').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches)g.frame=requestAnimationFrame(animate);
     g.timerId=setTimeout(advance,bossDefeated?2200:1500);
   }else if(status==='timeout'){g.timerId=setTimeout(advance,2200);}
@@ -732,7 +807,7 @@ function awardTitles(g){
 $('syncTitles').onclick=async()=>{const btn=$('syncTitles');btn.disabled=true;try{const p=await call('getMyProgress');state.profile=Core.mergeProfile(state.profile||Core.emptyProfile(),p);writeLocal('achievements',state.profile);renderTitles();notice('称号記録を同期しました。');}catch(e){error(e);}finally{btn.disabled=false;}};
 function finish(){
   const g=state.game;if(!g||g.phase==='finished')return;
-  if(!g.endReason)g.endReason='quit';g.phase='finished';cancelAnimationFrame(g.frame);clearTimeout(g.timerId);
+  if(!g.endReason)g.endReason='quit';g.phase='finished';stopQuestionClock(g);clearTimeout(g.timerId);
   seal(g);
   show('result');$('resultTitle').textContent=g.endReason==='blocked'?'プレイ禁止により演習終了':g.mode==='dungeon'&&g.bosses===3?'DUNGEON CLEAR！':g.endReason==='timeout'?(g.mode==='endless'?'TIME OVER / '+g.correct+'問正解':'TIME OVER / 演習終了'):g.endReason==='quit'||g.endReason==='skip'?(g.mode==='endless'?'ENDLESS / 記録 '+g.correct+'問':'MISSION END'):g.mode==='practice'?'練習完了':g.mode==='endless'?'ENDLESS / 記録 '+g.correct+'問':'MISSION COMPLETE';
   $('metrics').replaceChildren(metric('解答数',g.answered),metric('初回正答率',rate(g.first,g.answered)),metric('正解数',g.correct),metric('最大コンボ',g.best),metric('スコア',g.mode==='practice'?'対象外':g.score.toLocaleString('ja-JP')));if(g.mode==='dungeon')$('metrics').append(metric('ボス討伐',g.bosses+' / 3'));awardTitles(g);
@@ -996,6 +1071,7 @@ $$('[data-class-tab]').forEach(b=>b.onclick=()=>openClassTab(b.dataset.classTab)
 $('timePolicy').onchange=updateTimePolicyEditor;$('allowAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=true);$('denyAllModes').onclick=()=>$$('[data-mode-policy]').forEach(b=>b.checked=false);
 $('grade').onchange=updateUnits;['unit','difficulty','seconds'].forEach(id=>$(id).onchange=updatePool);
 $('bgmToggle').onclick=()=>{$('bgm').checked=!$('bgm').checked;updateBgmButton();if($('bgm').checked){unlockAudio();startBgm();}else stopBgm();};
+$('answerMotion').onchange=()=>{if(!$('answerMotion').checked)clearAnswerFx();};
 $('start').onclick=start;$('submit').onclick=submit;$('skip').onclick=()=>settle(performance.now()>=state.game.deadline?'timeout':'skip');$('quit').onclick=()=>{if(confirm('演習を終了しますか？ 解答済みの記録は保存します。'))finish();};$('again').onclick=start;
 function home(){show('home');updateUnits();void flush();}
 $('homeBtn').onclick=home;$('resultHome').onclick=home;$('reviewNow').onclick=()=>{if(!Core.modeAllowed('review',state.settings,state.user.teacher))return;const g=state.game;state.review=new Set([...state.review,...g.missed.keys()]);writeLocal('review',Array.from(state.review));$('grade').value='';$('difficulty').value='';updateUnits();$('unit').value='';setMode('review');home();};
@@ -1108,7 +1184,7 @@ $('beginPreview').onclick=async()=>{
   const email=$('previewStudent').value,b=$('beginPreview');b.disabled=true;$('cancelPreview').disabled=true;
   try{
     const data=await call('getStudentPreview',email);
-    const snapshot={...state},dom={identity:$('identity').textContent,sync:$('sync').textContent,seconds:$('seconds').value,count:$('count').value,grade:$('grade').value,unit:$('unit').value,difficulty:$('difficulty').value,order:$('order').value,sound:$('sound').checked,bgm:$('bgm').checked,motion:$('motion').checked};
+    const snapshot={...state},dom={identity:$('identity').textContent,sync:$('sync').textContent,seconds:$('seconds').value,count:$('count').value,grade:$('grade').value,unit:$('unit').value,difficulty:$('difficulty').value,order:$('order').value,sound:$('sound').checked,bgm:$('bgm').checked,motion:$('motion').checked,answerMotion:$('answerMotion').checked};
     state.preview={snapshot,dom,email};state.user={email:'preview',teacher:false};state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment;state.scope=data.assignment?'assigned':'free';state.playBlocked=data.playBlocked;state.queue=[];state.sending=false;state.review=new Set();state.profile=Core.emptyProfile();state.game=null;state.mode='normal';
     $('previewDialog').close();$('previewLabel').textContent='生徒画面プレビュー：'+data.previewName+'（記録なし）';$('previewBanner').hidden=false;$('previewExit').hidden=false;$('previewSize').value='desktop';document.body.dataset.preview='desktop';$('identity').textContent='生徒表示の確認中';$('sync').textContent='プレビュー・記録なし';$('syncTitles').hidden=true;$('seconds').value=data.settings.seconds;$('count').value=data.settings.count;renderTitles();show('home');$('grade').value='2';$('difficulty').value='';updateUnits();$('unit').value='';updatePool();
   }catch(e){error(e);$('previewDialog').close();}finally{b.disabled=false;$('cancelPreview').disabled=false;}
@@ -1116,9 +1192,9 @@ $('beginPreview').onclick=async()=>{
 $('previewSize').onchange=()=>{if(state.preview)document.body.dataset.preview=$('previewSize').value;};
 $('previewExit').onclick=()=>{
   const p=state.preview;if(!p)return;
-  if(state.game){cancelAnimationFrame(state.game.frame);clearTimeout(state.game.timerId);state.game.phase='finished';}
+  if(state.game){stopQuestionClock(state.game);clearTimeout(state.game.timerId);state.game.phase='finished';}
   BossMotion.stop();stopBgm();stopPlayWatch();Object.assign(state,p.snapshot);state.preview=null;
-  delete document.body.dataset.preview;$('previewBanner').hidden=true;$('previewExit').hidden=true;$('identity').textContent=p.dom.identity;$('sync').textContent=p.dom.sync;$('seconds').value=p.dom.seconds;$('count').value=p.dom.count;$('syncTitles').hidden=true;renderTitles();show('admin');$('grade').value=p.dom.grade;$('difficulty').value=p.dom.difficulty;$('order').value=p.dom.order;for(const id of ['sound','bgm','motion'])$(id).checked=p.dom[id];updateUnits();$('unit').value=p.dom.unit;updatePool();
+  delete document.body.dataset.preview;$('previewBanner').hidden=true;$('previewExit').hidden=true;$('identity').textContent=p.dom.identity;$('sync').textContent=p.dom.sync;$('seconds').value=p.dom.seconds;$('count').value=p.dom.count;$('syncTitles').hidden=true;renderTitles();show('admin');$('grade').value=p.dom.grade;$('difficulty').value=p.dom.difficulty;$('order').value=p.dom.order;for(const id of ['sound','bgm','motion','answerMotion'])$(id).checked=p.dom[id];updateUnits();$('unit').value=p.dom.unit;updatePool();
 };
 
 boot();
