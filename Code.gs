@@ -10,13 +10,16 @@ const HEADERS = {
   QuestionChoices: ['id','revision','choiceId','text','correct'],
   PlayRestrictions: ['email','blocked'],
   SessionLogs: ['key','email','sessionId','mode','startedAt','endedAt','receivedAt','assignmentId','assignmentTitle','base','reason'],
-  LessonPresets: ['id','title','assignmentId','required','settingsJson']
+  LessonPresets: ['id','title','assignmentId','required','settingsJson'],
+  Homework: ['id','title','sourceSetId','classesJson','periodsJson','target','questionRevisionsJson','publishedAt'],
+  HomeworkProgress: ['key','status','updatedAt']
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8,timePolicy:'free',minStart:5,maxStart:120,allowedModes:'normal,endless,review,practice,dungeon'};
 function doGet() {
   const page = HtmlService.createTemplateFromFile('Index');
   page.core = HtmlService.createHtmlOutputFromFile('Core').getContent();
   page.bossArt = HtmlService.createHtmlOutputFromFile('BossArt').getContent();
+  page.homeworkUI = HtmlService.createHtmlOutputFromFile('HomeworkUI').getContent();
   return page.evaluate().setTitle('Sience Rush | 理科用語演習').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 /** Select setup in the GAS editor and run as the deploying school administrator. */
@@ -42,7 +45,7 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
       ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);ensurePlayRestrictionSheet_(db);ensureOptionalSheet_(db,'SessionLogs');ensureOptionalSheet_(db,'LessonPresets');
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
@@ -50,11 +53,11 @@ function setup_() {
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[],SessionLogs:[],LessonPresets:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[],SessionLogs:[],LessonPresets:[],Homework:[],HomeworkProgress:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets'].includes(name)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress'].includes(name)):[HEADERS[name],...initial[name]];
       if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){

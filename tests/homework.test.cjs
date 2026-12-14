@@ -1,0 +1,91 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const read=f=>fs.readFileSync(f,'utf8');
+for(const file of ['Index.html','HomeworkUI.html','Core.html'])for(const a of read(file).matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(a[1],{filename:file});
+const rendered=read('Index.html')+read('HomeworkUI.html');
+const markup=read('Index.html').split('<script>')[0],idList=[...markup.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
+assert.equal(new Set(idList).size,idList.length);
+for(const m of read('HomeworkUI.html').matchAll(/\$\('([^']+)'\)/g))assert.ok(idList.includes(m[1]),m[1]);
+class Sheet{
+ constructor(rows=[]){this.rows=structuredClone(rows);}
+ getLastRow(){return this.rows.length;}getLastColumn(){return this.rows[0]?.length||0;}getMaxColumns(){return 26;}
+ appendRow(row){this.rows.push([...row]);}setFrozenRows(){}
+ getRange(row,col,n=1,w=1){
+  const sheet=this,r=row-1,c=col-1;
+  return {getValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>sheet.rows[r+i]?.[c+j]??''));},
+   getValue(){return this.getValues()[0][0];},
+   setValues(values){values.forEach((a,i)=>a.forEach((v,j)=>{sheet.rows[r+i]??=[];sheet.rows[r+i][c+j]=v;}));return this;},
+   setFontWeight(){return this;},
+   createTextFinder(key){return {matchEntireCell(){return this;},findNext(){const i=sheet.rows.slice(r,r+n).findIndex(a=>a[c]===key);return i<0?null:{getRow:()=>r+i+1};}}}};
+ }
+}
+let now=Date.parse('2026-12-29T00:00:00+09:00'),serial=0;
+const records={};
+const db={getSheetByName:n=>records[n]||null,insertSheet:n=>records[n]=new Sheet()};
+const put=(name,rows)=>records[name]=new Sheet([Array.from(context.headers[name]),...rows]);
+const users={teacher:{email:'teacher@example.test',teacher:true},a:{email:'a@example.test',teacher:false},b:{email:'b@example.test',teacher:false},other:{email:'other@example.test',teacher:false},unlisted:{email:'unlisted@example.test',teacher:false}};
+let who='teacher',blocked=false,allow='normal,endless,practice,review,dungeon';
+const clock=class extends Date{static now(){return now;}};
+const context=vm.createContext({Date:clock,Utilities:{getUuid:()=>('test-'+(++serial))},CacheService:{getScriptCache(){return {get(){return null},put(){}};}},console,dbMock:()=>db,userMock:()=>users[who],blockedMock:()=>blocked,settingsMock:()=>({allowedModes:allow})});
+vm.runInContext(read('Code.gs')+'\n'+read('Homework.gs')+`
+globalThis.headers=HEADERS;
+db_=()=>dbMock();identity_=(_,requireTeacher)=>{const u=userMock();if(requireTeacher&&!u.teacher)throw Error('teacher only');return u;};
+withLock_=f=>f();playBlocked_=()=>blockedMock();settings_=()=>settingsMock();
+`,context);
+const keys=()=>records.HomeworkProgress?.rows.length||0;
+put('Students',[[users.a.email,'架空A','2年1組'],[users.b.email,'架空B','2年1組'],[users.other.email,'架空C','2年2組']]);
+put('Questions',[['q1',1,2,'気象',1,'最初の問題','凝結','ぎょうけつ','水滴',true],['q2',1,2,'気象',1,'選択問題','寒冷前線','','',true]]);
+put('QuestionChoices',[['q2',1,'c1','寒冷前線',true],['q2',1,'c2','温暖前線',false]]);
+put('Assignments',[['set-1','練習セット','["q1"]',true,false]]);
+put('Results',[]);
+put('SessionLogs',[]);
+const periods=[{label:'年内',start:'2026-12-30T00:00',end:'2027-01-01T00:00'},{label:'年始',start:'2027-01-02T00:00',end:'2027-01-08T00:00'}];
+const draft={title:'冬休み課題',sourceId:'set-1',classes:['2年1組'],target:75,periods};
+const start=(id,p='p1',mode='practice',only=false,preview='')=>context.homeworkStart(id,p,mode,only,preview);
+const getTask=(id,p=0)=>context.homeworkStudentList().tasks.find(x=>x.id===id).periods[p].progress;
+const save=(id,p,events)=>context.homeworkSaveAnswers({id,periodId:p,events});
+const q1=(answer,status='correct',revision=1)=>({id:'q1',revision,answer,status});
+const q2=(answer,status='correct')=>({id:'q2',revision:1,answer,status});
+assert.throws(()=>context.homeworkSaveDraft({...draft,periods:[periods[0],{...periods[1],start:'2026-12-31T00:00'}]}),/重ね/);
+assert.throws(()=>context.homeworkSaveDraft({...draft,periods:[{...periods[0],start:'2026-02-30T00:00'}]}),/存在/);
+const id=context.homeworkSaveDraft(draft);
+who='a';assert.equal(context.homeworkStudentList().tasks.length,0);assert.throws(()=>context.homeworkTeacherReport(id),/teacher/);
+who='teacher';records.Assignments.rows[1][2]='["q1","q2"]';assert.equal(context.homeworkPublish(id).total,2);
+assert.throws(()=>context.homeworkSaveDraft({...draft,id}),/変更できません/);
+records.Assignments.rows[1][2]='["q2"]';
+records.Questions.rows[1][9]=false;
+records.Questions.appendRow(['q1',2,2,'気象',1,'編集後','別の答え','','',true]);
+who='a';assert.throws(()=>start(id),/期間では/);assert.equal(getTask(id).correct,0);
+now=Date.parse('2026-12-30T00:00:00+09:00');
+for(const m of ['normal','endless','practice','review','dungeon']){
+ const run=start(id,'p1',m);assert.equal(run.questions.length,2);assert.equal(run.questions[0].question,'最初の問題');
+}
+allow='normal';assert.throws(()=>start(id),/モード/);allow='normal,endless,practice,review,dungeon';
+blocked=true;assert.throws(()=>start(id),/制限/);blocked=false;
+assert.throws(()=>context.homeworkStudentList(users.b.email),/教員/);
+assert.throws(()=>save(id,'p1',[q1('別の答え','correct',2)]),/対象/);
+assert.throws(()=>save(id,'p1',[q2('c2','correct')]),/一致/);
+const sessionEvent={id:'q2',revision:1,answer:'c1',status:'correct',wrong:0,ms:140};
+context.saveBatch({id:'practice-batch',sessionId:'practice-run',mode:'practice',assignmentId:'set-1',events:[sessionEvent]});
+assert.equal(getTask(id).correct,0);assert.equal(records.Results.rows.length,2);
+assert.equal(save(id,'p1',[q1('蒸発','wrong')]).progress.status,'10');
+assert.equal(save(id,'p1',[q1('ぎょうけつ')]).progress.status,'20');
+assert.equal(save(id,'p1',[q1('蒸発','wrong'),q1('凝結')]).progress.status,'20');
+assert.equal(save(id,'p1',[q2('','timeout')]).progress.status,'20');
+assert.equal(save(id,'p1',[q2('','skip')]).progress.status,'21');assert.equal(getTask(id).complete,true);
+assert.equal(start(id,'p1','review',true).questions.length,1);
+assert.equal(save(id,'p1',[q2('c2','wrong'),q2('c1')]).progress.status,'22');
+assert.equal(getTask(id).percent,100);assert.equal(keys(),2);
+who='b';assert.equal(getTask(id).correct,0);
+who='other';assert.equal(context.homeworkStudentList().tasks.length,0);assert.throws(()=>start(id),/対象/);
+who='unlisted';assert.throws(()=>save(id,'p1',[q2('c1')]),/対象/);
+who='teacher';assert.equal(context.homeworkTeacherReport(id).students.length,2);assert.equal(context.homeworkTeacherReport(id).students[0].periods[0].correct,2);
+assert.throws(()=>save(id,'p1',[q2('c1')]),/試遊/);
+assert.equal(start(id,'p1','practice',false,users.b.email).questions.length,2);
+who='a';now=Date.parse('2027-01-01T00:00:00+09:00');
+assert.throws(()=>start(id),/期間では/);assert.equal(save(id,'p1',[q2('c1')]).closed,true);
+assert.throws(()=>start(id,'p2'),/期間では/);
+now=Date.parse('2027-01-02T00:00:00+09:00');assert.equal(getTask(id,1).correct,0);
+assert.equal(save(id,'p2',[q2('c1')]).progress.status,'02');
+assert.equal(getTask(id,0).correct,2);assert.equal(getTask(id,1).correct,1);
+assert.equal(records.Results.rows.length,2);
+console.log('PASS: JST boundaries, non-overlapping windows, publish freeze/revisions, five modes, normal-practice separation, retry and dedupe, class isolation, own result, teacher report, and separate period counts.');
