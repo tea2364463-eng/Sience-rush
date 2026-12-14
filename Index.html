@@ -282,7 +282,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.5</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.6</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -488,15 +488,18 @@ function renderChoices(g){
     const body=document.createElement('span');body.className='choice-body';
     const src=imageCache.get(choiceImageKey(q,c));if(src){const img=document.createElement('img');img.src=src;img.alt='選択肢 '+label.textContent;body.append(img);}
     if(c.text){const t=document.createElement('span');t.textContent=c.text;body.append(t);}
-    btn.append(label,body);btn.onclick=()=>submitChoice(c,btn);host.append(btn);
+    btn.append(label,body);btn.onclick=()=>submitChoice(c,btn,q,label.textContent);host.append(btn);
   }
 }
-function submitChoice(c,btn){
-  const g=state.game;if(!g||g.phase!=='active'||btn.disabled)return;
-  if(performance.now()>=g.deadline){settle('timeout');return;}
-  if(Core.matches(g.question,c.id)){settle('correct',c.id);return;}
-  g.wrong=Math.min(1000,g.wrong+1);if((g.wrongAnswers??=[]).length<5)g.wrongAnswers.push(c.id);g.combo=0;$('combo').textContent=0;btn.disabled=true;btn.classList.add('wrong-choice');
-  $('feedback').className='bad';$('feedback').textContent='不正解です。残りの選択肢から再挑戦！';tone(170,120);
+function submitChoice(c,btn,q,label){
+  const g=state.game;
+  if(!g||g.phase!=='active'||g.question!==q||btn.disabled||btn.parentElement!==$('choices'))return;
+  const submittedAt=performance.now();
+  if(submittedAt>=g.deadline){settle('timeout','',submittedAt);return;}
+  const correct=Core.matches(q,c.id);
+  if(!correct){g.wrong=1;g.wrongAnswers=[c.id];btn.classList.add('wrong-choice');}
+  // Scoring and logs use the stable option ID, never the shuffled label.
+  settle(correct?'correct':'wrong',c.id,submittedAt,{btn,word:c.text||'選択肢 '+label,image:btn.querySelector('img')});
 }
 function revealChoices(g){
   for(const btn of $('choices').children){btn.disabled=true;if(Core.matches(g.question,btn.dataset.choiceId))btn.classList.add('correct-choice');}
@@ -812,7 +815,7 @@ function pulse(g,p,wrong=false){
  ctx.save();ctx.globalAlpha=(1-p)*.65;ctx.strokeStyle=wrong?'#ff9d78':'#bdffff';ctx.lineWidth=3*(1-p)+1;
  ctx.beginPath();ctx.arc(g.cx,g.cy,10+Math.min(g.w,g.h)*.41*p,0,Math.PI*2);ctx.stroke();ctx.restore();
 }
-function answerWord(g,word,y,scale,opacity,wrong=false){
+function answerWord(g,word,y,scale,opacity,wrong=false,x=g.cx){
  if(opacity<=0)return;
  let px=Math.min(g.w*.26,g.h*.37,110);
  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
@@ -821,8 +824,25 @@ function answerWord(g,word,y,scale,opacity,wrong=false){
  px=Math.max(13,px*scale);
  ctx.font='950 '+px+'px system-ui,sans-serif';ctx.globalAlpha=opacity;
  ctx.strokeStyle='#031122';ctx.lineWidth=Math.max(3,px*.105);ctx.lineJoin='round';ctx.shadowColor=wrong?'#ff875c':'#69f7f0';ctx.shadowBlur=px*.19;
- ctx.strokeText(word,g.cx,y);
- ctx.shadowBlur=0;ctx.fillStyle=wrong?'#fff0de':'#f4ffff';ctx.fillText(word,g.cx,y);
+ const margin=Math.min(g.w/2,ctx.measureText(word).width/2+5);x=clamp(x,margin,g.w-margin);
+ ctx.strokeText(word,x,y);
+ ctx.shadowBlur=0;ctx.fillStyle=wrong?'#fff0de':'#f4ffff';ctx.fillText(word,x,y);
+ ctx.restore();
+}
+
+function drawAnswer(g,m,x,y,scale,opacity){
+ const image=m.image;
+ if(!image?.complete||!image.naturalWidth||!image.naturalHeight){
+  answerWord(g,m.word,y,scale,opacity,!m.good,x);
+  return;
+ }
+ const maxW=Math.min(g.w*.32,220)*scale,maxH=Math.min(g.h*.24,130)*scale;
+ const ratio=Math.min(maxW/image.naturalWidth,maxH/image.naturalHeight);
+ const w=image.naturalWidth*ratio,h=image.naturalHeight*ratio;
+ x=clamp(x,w/2+5,g.w-w/2-5);y=clamp(y,h/2+5,g.h-h/2-5);
+ ctx.save();ctx.globalAlpha=opacity;ctx.fillStyle='#fff';
+ ctx.fillRect(x-w/2,y-h/2,w,h);ctx.drawImage(image,x-w/2,y-h/2,w,h);
+ ctx.lineWidth=3;ctx.strokeStyle=m.good?'#c4ffff':'#ffc3a8';ctx.strokeRect(x-w/2,y-h/2,w,h);
  ctx.restore();
 }
 
@@ -858,23 +878,28 @@ function paint(now){
   const g=size();
   if(!g.w||!g.h||!position(g)){reset();return;}
   ctx.clearRect(0,0,g.w,g.h);
-  const {word,good,started,hold}=motion,t=clamp((now-started)/1000,0,2);
+  const {good,started,hold,btn}=motion,t=clamp((now-started)/1000,0,2);
   if(t>=(good?endAt:.93)){
    if(good&&hold&&hiddenCard)clearLayers();else reset();
    return;
   }
-  const launch=Math.min(g.h-10,g.cy+Math.min(g.h*.34,Math.max(g.gy+24,60)));
+  let launch=Math.min(g.h-10,g.cy+Math.min(g.h*.34,Math.max(g.gy+24,60))),launchX=g.cx;
+  if(btn?.isConnected){
+   const b=btn.getBoundingClientRect(),frame=canvas.getBoundingClientRect();
+   launchX=(b.left+b.width/2-frame.left)*g.w/(frame.width||g.w);
+   launch=(b.top+b.height/2-frame.top)*g.h/(frame.height||g.h);
+  }
   if(t<hitAt){
    const u=clamp(t/hitAt),k=u*u;
-   if(u>.14)answerWord(g,word,mix(launch,g.cy,k*.87),mix(1.08,.6,k*.9),.54,!good);
-   answerWord(g,word,mix(launch,g.cy,k),mix(1.23,.59,k),1,!good);
+   if(u>.14&&!motion.image)drawAnswer(g,motion,mix(launchX,g.cx,k*.87),mix(launch,g.cy,k*.87),mix(1.08,.6,k*.9),.54);
+   drawAnswer(g,motion,mix(launchX,g.cx,k),mix(launch,g.cy,k),mix(1.23,.59,k),1);
   }else if(!good){
    const p=clamp((t-hitAt)/.41);
    pulse(g,p,true);
-   answerWord(g,word,mix(g.cy,launch,ease(p)),mix(.59,1.04,p),1-p*.83,true);
+   drawAnswer(g,motion,mix(g.cx,launchX,ease(p)),mix(g.cy,launch,ease(p)),mix(.59,1.04,p),1-p*.83);
   }else if(t<crackAt){
    const p=clamp((t-hitAt)/(crackAt-hitAt));
-   cracks(mesh(g),Math.min(1,.45+p*3));pulse(g,p);answerWord(g,word,g.cy,.59,1-p*.92);
+   cracks(mesh(g),Math.min(1,.45+p*3));pulse(g,p);drawAnswer(g,motion,g.cx,g.cy,.59,1-p*.92);
   }else{
    if(!motion.clips){
     motion.clips=prepareFragments(g,mesh(g));motion.geometry=[g.x,g.y,g.gx,g.gy];
@@ -887,14 +912,14 @@ function paint(now){
  }catch(_){reset();}
 }
 
-function play(answer,good){
+function play(answer,good,visual){
   reset();
   if(!answer||!$('answerMotion').checked||matchMedia('(prefers-reduced-motion: reduce)').matches)return false;
   ctx ||= canvas.getContext('2d');
   if(!ctx)return false;
   const glyphs=Array.from(answer),word=glyphs.length>22?glyphs.slice(0,22).join('')+'…':answer;
   canvas.hidden=false;
-  motion={word,good,hold:state.game?.mode!=='practice',started:performance.now(),sounded:false};
+  motion={word,good,btn:visual?.btn,image:visual?.image,hold:state.game?.mode!=='practice',started:performance.now(),sounded:false};
   raf=requestAnimationFrame(paint);
   return true;
 }
@@ -902,7 +927,7 @@ function cancelMiss(){if(motion&&!motion.good)reset();}
 return {reset,play,cancelMiss};
 })();
 function clearAnswerFx(){AnswerImpact.reset();}
-function playAnswerFx(answer,correct){return AnswerImpact.play(answer,correct);}
+function playAnswerFx(answer,correct,visual){return AnswerImpact.play(answer,correct,visual);}
 $('answer').addEventListener('input',()=>AnswerImpact.cancelMiss());
 let composing=false,compositionEnded=-Infinity;
 $('answer').addEventListener('compositionstart',()=>{composing=true;});
@@ -923,7 +948,10 @@ function settle(status,answer='',submittedAt=performance.now(),animateAnswer=fal
   const ms=Math.min(180000,Math.max(0,Math.round(submittedAt-g.started))),seconds=g.duration||0;
   if(status==='timeout'){$('timer').textContent='0';$('timebar').style.transform='scaleX(0)';}
   let answerFxStarted=false;
-  if(animateAnswer&&correct)try{answerFxStarted=playAnswerFx(answer,true);}catch(_){}
+  if(animateAnswer&&(correct||status==='wrong'))try{
+    const visual=animateAnswer===true?null:animateAnswer;
+    answerFxStarted=playAnswerFx(visual?.word||answer,correct,visual);
+  }catch(_){}
   g.answered++;
   if(correct){g.correct++;g.combo=first?g.combo+1:0;g.best=Math.max(g.best,g.combo);}else g.combo=0;
   let earned=Core.score(correct,g.wrong,g.combo,ms,seconds),bossDefeated=0,hit='';
@@ -940,7 +968,7 @@ function settle(status,answer='',submittedAt=performance.now(),animateAnswer=fal
   if(ended)g.endReason=status==='timeout'?'timeout':status==='skip'&&Core.repeat(g.mode)?'skip':'complete';
   record(g,{id:g.question.id,revision:g.question.revision,seq:g.answered,answeredAt:Date.now(),wrongAnswers:g.wrongAnswers||[],answer,status,wrong:g.wrong,ms,duration:seconds,combo:g.combo,bossDefeated,clear:g.mode==='normal'&&ended&&status==='correct'&&g.correct===g.total});
   $('combo').textContent=g.combo;$('score').textContent=g.score.toLocaleString('ja-JP');$('answer').disabled=true;$('submit').disabled=true;$('skip').disabled=true;
-  $('feedback').className=correct?'good':'bad';$('feedback').textContent=(correct?(g.mode==='practice'?'正解！ ': '突破！ +'+earned+'点'+(bossDefeated?' / ボス討伐！':'')+'　'):status==='timeout'?'TIME OVER — ':g.mode==='practice'?'正解を見る — ':'パス — ')+'正解：'+g.question.answer+(g.question.explanation?'　'+g.question.explanation:'');
+  $('feedback').className=correct?'good':'bad';$('feedback').textContent=(correct?(g.mode==='practice'?'正解！ ': '突破！ +'+earned+'点'+(bossDefeated?' / ボス討伐！':'')+'　'):status==='timeout'?'TIME OVER — ':status==='wrong'?'不正解。 ':g.mode==='practice'?'正解を見る — ':'パス — ')+'正解：'+g.question.answer+(g.question.explanation?'　'+g.question.explanation:'');
   paintQuestion(g,correct||g.mode==='practice'?1:0,correct?'correct':g.mode==='practice'?'active':'timeout');tone(correct?880:130,180);
   const serial=g.questionSerial;
   const advance=()=>{if(state.game!==g||g.phase!=='feedback'||g.questionSerial!==serial)return;clearTimeout(g.timerId);g.timerId=0;if(ended)finish();else nextQuestion();};
@@ -1303,7 +1331,7 @@ async function loadSessionDetail(email,id){
   try{
     const s=await call('getSessionDetails',email,id);if(seq!==detailRequest||state.preview||!$('logs').open)return;
     $('logDetailTitle').textContent=modeNames[s.mode]+' / '+formatLogTime(s.time)+' / 開始 '+formatLogTime(s.startedAt)+' / 終了 '+formatLogTime(s.endedAt)+' / '+(reasonNames[s.reason]||'終了不明')+' / 開始制限 '+(s.base==null?'—':s.base===0?'なし':s.base+'秒');
-    table('logDetailTable',['順','解答日時','問題','誤答（最大5件）','最終解答','正解','解答秒','制限秒','結果','得点'],s.events.map((e,i)=>[e.seq??i+1,formatLogTime(e.answeredAt),e.question,e.wrongAnswers?.join(' / ')||(e.wrong?'記録なし':'—'),e.answer||(e.status==='timeout'||e.status==='skip'?'未正答':'記録なし'),e.correctAnswer||'記録なし',(e.ms/1000).toFixed(1),e.duration==null?'—':e.duration===0?'なし':e.duration,e.status==='timeout'?'時間切れ':e.status==='skip'?'パス':e.first?'初回正解':'再解答で正解',s.mode==='practice'?'—':e.score??'—']));
+    table('logDetailTable',['順','解答日時','問題','誤答（最大5件）','最終解答','正解','解答秒','制限秒','結果','得点'],s.events.map((e,i)=>[e.seq??i+1,formatLogTime(e.answeredAt),e.question,e.wrongAnswers?.join(' / ')||(e.wrong?'記録なし':'—'),e.answer||(e.status==='timeout'||e.status==='skip'?'未正答':'記録なし'),e.correctAnswer||'記録なし',(e.ms/1000).toFixed(1),e.duration==null?'—':e.duration===0?'なし':e.duration,e.status==='timeout'?'時間切れ':e.status==='skip'?'パス':e.status==='wrong'?'不正解':e.first?'初回正解':'再解答で正解',s.mode==='practice'?'—':e.score??'—']));
     $('logDetail').scrollIntoView({block:'nearest',behavior:'smooth'});
   }catch(e){if(seq===detailRequest&&$('logs').open){$('logError').textContent=String(e.message||e);$('logDetailTable').textContent='取得できませんでした。';}}
 }

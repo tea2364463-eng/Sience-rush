@@ -458,10 +458,11 @@ function saveBatch(batch){
   const events=batch.events.map(e=>{
     const q=map.get(String(e.id)+':'+Number(e.revision));if(!q)throw Error('問題の履歴が見つかりません。');
     const answer=plain_(e.answer||'',100,false);
-    if(!['correct','timeout','skip'].includes(e.status))throw Error('結果が不正です。');
+    if(!['correct','timeout','skip','wrong'].includes(e.status))throw Error('結果が不正です。');
     const correct=e.status==='correct'&&matches_(q,answer);
     if(e.status==='correct'&&!correct)throw Error('解答が問題データと一致しません。');
     const wrong=Number(e.wrong),ms=Number(e.ms);
+    if(e.status==='wrong'&&(wrong!==1||!q.choices?.some(c=>c.id===answer&&!c.correct)))throw Error('選択式の不正解記録が不正です。');
     if(!Number.isInteger(wrong)||wrong<0||wrong>1000||!Number.isFinite(ms)||ms<0||ms>180000)throw Error('記録値が不正です。');
     const result={id:q.id,revision:q.revision,grade:q.grade,unit:q.unit,question:q.question,correct,first:correct&&wrong===0,wrong,ms:Math.round(ms),status:e.status,assignmentId};
     if(e.seq!==undefined){
