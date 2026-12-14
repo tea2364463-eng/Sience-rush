@@ -166,8 +166,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 
 /* Decorative, click-through overlay; it never participates in input or timing. */
 #answerFx{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:5;pointer-events:none}
-#answerFx[hidden],#questionFragments[hidden]{display:none!important}
-#questionFragments{position:absolute;overflow:hidden;z-index:5;pointer-events:none}
+#answerFx[hidden]{display:none!important}
 .question.answer-shattered{opacity:0}
 @media(prefers-reduced-motion:reduce){#answerFx{display:none!important}}
 </style>
@@ -212,7 +211,6 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <section id="game" class="page" hidden>
 <div class="arena">
 <canvas id="scene" aria-hidden="true"></canvas>
-<div id="questionFragments" aria-hidden="true" hidden></div>
 <canvas id="answerFx" aria-hidden="true" hidden></canvas>
 <div class="stack">
 <div class="hud"><div><small>QUESTION</small><br><strong id="number">01</strong></div><div style="text-align:center"><small id="timerLabel">TIME REMAINING</small><br><strong id="timer" class="time">30</strong></div><div style="text-align:right"><small>COMBO / SCORE</small><br><strong id="combo">0</strong> / <span id="score">0</span></div></div>
@@ -282,7 +280,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.6</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.7</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -714,7 +712,7 @@ const unit=i=>{const n=Math.sin(i*127.1+.96)*43758.5453;return n-Math.floor(n)};
 const hitAt=.40, crackAt=.64, endAt=1.22;
 let motion=null,raf=0;
 function size(){
- const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2);
+ const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(window.devicePixelRatio||1,1.35,Math.sqrt(1100000/Math.max(1,w*h)));
  const a=Math.round(w*dpr),b=Math.round(h*dpr);
  if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b;}
  ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -724,73 +722,120 @@ function size(){
 function line(a,b){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
 function polygon(points){ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();}
 
-const card=$('prompt').parentElement, layer=$('questionFragments');
+
+const card=$('prompt').parentElement;
 let hiddenCard=false;
-function position(g){
- const r=card.getBoundingClientRect(), frame=canvas.getBoundingClientRect();
+function position(g,btn){
+ const r=card.getBoundingClientRect(),frame=canvas.getBoundingClientRect();
  const sx=g.w/(frame.width||g.w),sy=g.h/(frame.height||g.h);
  const x=(r.left-frame.left)*sx,y=(r.top-frame.top)*sy,w=r.width*sx,h=r.height*sy;
  if(!w||!h)return false;
  Object.assign(g,{x,y,cx:x+w/2,cy:y+h/2,gx:w/2,gy:h/2});
+ g.launchX=g.cx;g.launch=Math.min(g.h-10,g.cy+Math.min(g.h*.34,Math.max(g.gy+24,60)));
+ if(btn?.isConnected){
+  const b=btn.getBoundingClientRect();
+  g.launchX=(b.left+b.width/2-frame.left)*sx;g.launch=(b.top+b.height/2-frame.top)*sy;
+ }
  return true;
 }
-function copyLook(from,to,keys){
- const style=getComputedStyle(from);
- for(const key of keys.split(' '))to.style[key]=style[key];
+function bitmap(w,h){
+ const b=document.createElement('canvas');b.width=Math.max(1,Math.ceil(w));b.height=Math.max(1,Math.ceil(h));
+ return b;
+}
+function rounded(c,x,y,w,h,r){
+ c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,Math.max(0,Math.min(r,w/2,h/2)));else c.rect(x,y,w,h);
+}
+function textInCard(c,el,style,base){
+ const node=el.firstChild;
+ if(!node||node.nodeType!==3)return;
+ const str=node.textContent;if(!str)return;
+ c.font=style.fontStyle+' '+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+ c.textAlign='left';c.textBaseline='middle';c.fillStyle=style.color;
+ const range=document.createRange(), n=str.length;
+ let start=0;
+ // Reuse the browser's actual line breaks, including Japanese line wrapping.
+ while(start<n){
+  range.setStart(node,start);range.setEnd(node,n);
+  const boxes=Array.from(range.getClientRects()).filter(q=>q.width>0);
+  if(!boxes.length)break;
+  const first=boxes[0];
+  let lo=start+1,hi=n;
+  if(boxes.length>1)while(lo<hi){
+   const mid=Math.ceil((lo+hi)/2);range.setEnd(node,mid);
+   const spans=Array.from(range.getClientRects());
+   if(spans.some(q=>q.width>0&&Math.abs(q.top-first.top)>2))hi=mid-1;else lo=mid;
+  }
+  const end=boxes.length===1?n:lo;
+  const line=str.slice(start,end).replace(/\s+/g,' ').trim();
+  if(line)c.fillText(line,first.left-base.left,(first.top+first.height/2)-base.top,first.width);
+  start=end;
+ }
 }
 function capture(g){
- const face=document.createElement('div'),r=card.getBoundingClientRect(),sx=g.gx*2/r.width,sy=g.gy*2/r.height;
- copyLook(card,face,'backgroundColor backgroundImage borderTop borderRight borderBottom borderLeft borderRadius');
- Object.assign(face.style,{position:'absolute',inset:'0',overflow:'hidden'});
- for(const from of card.children){
-  if(from.hidden)continue;
-  const b=from.getBoundingClientRect();if(!b.width||!b.height)continue;
-  // These are visual copies only: no duplicated IDs, events, or accessible reading.
-  const to=document.createElement(from.tagName==='IMG'?'img':'div');
-  if(from.tagName==='IMG'){to.src=from.currentSrc||from.src;to.alt='';}
-  else to.textContent=from.textContent;
-  copyLook(from,to,'color fontFamily fontSize fontStyle fontWeight lineHeight letterSpacing textAlign whiteSpace overflowWrap wordBreak direction backgroundColor borderRadius objectFit objectPosition');
-  Object.assign(to.style,{position:'absolute',display:'block',
-    left:((b.left-r.left)*sx-card.clientLeft)+'px',top:((b.top-r.top)*sy-card.clientTop)+'px',
-    width:b.width*sx+'px',height:b.height*sy+'px'});
-  face.append(to);
+ const w=g.gx*2,h=g.gy*2,texScale=Math.min(1,Math.sqrt(460000/(w*h)));
+ const face=bitmap(w*texScale,h*texScale),c=face.getContext('2d');
+ if(!c)return null;
+ c.scale(texScale,texScale);
+ const style=getComputedStyle(card),base=card.getBoundingClientRect();
+ rounded(c,0,0,w,h,parseFloat(style.borderTopLeftRadius)||0);
+ c.fillStyle=style.backgroundColor;c.fill();
+ c.strokeStyle=style.borderTopColor;c.lineWidth=parseFloat(style.borderTopWidth)||1;c.stroke();
+ c.clip();
+ for(const el of card.children){
+  if(el.hidden)continue;
+  const s=getComputedStyle(el);
+  if(el.tagName!=='IMG'){textInCard(c,el,s,base);continue;}
+  const b=el.getBoundingClientRect();
+  if(!b.width||!b.height)continue;
+  const x=b.left-base.left,y=b.top-base.top;
+  c.save();rounded(c,x,y,b.width,b.height,parseFloat(s.borderTopLeftRadius)||0);c.clip();
+  c.fillStyle=s.backgroundColor;c.fillRect(x,y,b.width,b.height);
+  if(el.complete&&el.naturalWidth&&el.naturalHeight){
+   const fit=Math.min(b.width/el.naturalWidth,b.height/el.naturalHeight),iw=el.naturalWidth*fit,ih=el.naturalHeight*fit;
+   c.drawImage(el,x+(b.width-iw)/2,y+(b.height-ih)/2,iw,ih);
+  }
+  c.restore();
  }
- return face;
+ return {face,texScale,w,h};
 }
-function prepareFragments(g,m){
- const face=capture(g),clips=[];
- for(const pts of m.pieces){
-  const x=pts.reduce((sum,q)=>sum+q.x,0)/3,y=pts.reduce((sum,q)=>sum+q.y,0)/3;
-  const node=document.createElement('div');
-  Object.assign(node.style,{position:'absolute',inset:'0',clipPath:'polygon('+pts.map(q=>(q.x-g.x)+'px '+(q.y-g.y)+'px').join(',')+')',
-    transformOrigin:(x-g.x)+'px '+(y-g.y)+'px'});
-  node.append(face.cloneNode(true));clips.push({node,x,y,pts});
+function tile(g,snapshot,pts,i){
+ const x=(pts[0].x+pts[1].x+pts[2].x)/3,y=(pts[0].y+pts[1].y+pts[2].y)/3;
+ const l=Math.floor(Math.min(...pts.map(q=>q.x)))-2,t=Math.floor(Math.min(...pts.map(q=>q.y)))-2;
+ const w=Math.ceil(Math.max(...pts.map(q=>q.x)))+2-l,h=Math.ceil(Math.max(...pts.map(q=>q.y)))+2-t;
+ const {texScale,face}=snapshot;
+ const sprite=bitmap(w*texScale,h*texScale),c=sprite.getContext('2d');
+ if(!c)throw Error('Shard canvas unavailable');
+ c.setTransform(texScale,0,0,texScale,-l*texScale,-t*texScale);
+ c.beginPath();c.moveTo(pts[0].x,pts[0].y);c.lineTo(pts[1].x,pts[1].y);c.lineTo(pts[2].x,pts[2].y);c.closePath();
+ c.save();c.clip();c.drawImage(face,g.x,g.y,snapshot.w,snapshot.h);c.restore();
+ c.strokeStyle=i%3===0?'#f1ffff':'#92e9ff';c.lineWidth=1.3;c.stroke();
+ const angle=Math.atan2(y-g.cy,x-g.cx)+(unit(i+50)-.5)*.64,distance=(.18+unit(i+2)*.37)*Math.min(g.w,g.h);
+ return {sprite,x,y,w,h,l:l-x,t:t-y,dx:Math.cos(angle)*distance,dy:Math.sin(angle)*distance,spin:(unit(i+9)-.5)*4.2,flip:1+unit(i+42)*3};
+}
+function prepare(m){
+ if(!m.snapshot)return;
+ const until=performance.now()+3, start=m.tiles.length;
+ while(m.tiles.length<m.mesh.pieces.length&&m.tiles.length<start+4){
+  const i=m.tiles.length;m.tiles.push(tile(m.g,m.snapshot,m.mesh.pieces[i],i));
+  if(performance.now()>=until)break;
  }
- Object.assign(layer.style,{left:g.x+'px',top:g.y+'px',width:2*g.gx+'px',height:2*g.gy+'px'});
- layer.replaceChildren(...clips.map(c=>c.node));layer.hidden=false;
- card.classList.add('answer-shattered');hiddenCard=true;
- return clips;
+ if(m.tiles.length===m.mesh.pieces.length)m.snapshot=null;
 }
-function fragments(g,clips,p){
- const r=Math.min(g.w,g.h),fall=p*p*r*.18;
- ctx.save();ctx.beginPath();ctx.rect(g.x,g.y,g.gx*2,g.gy*2);ctx.clip();
- clips.forEach(({node,x,y,pts},i)=>{
-  const a=Math.atan2(y-g.cy,x-g.cx)+(unit(i+50)-.5)*.64;
-  const d=(.18+unit(i+2)*.37)*r*ease(p),dx=Math.cos(a)*d,dy=Math.sin(a)*d+fall;
-  const angle=(unit(i+9)-.5)*p*4.2,sx=Math.max(.25,Math.abs(Math.cos((1+unit(i+42)*3)*p)))*(1-p*.24),sy=1-p*.28;
-  const opacity=1-p*p;
-  node.style.transform='translate('+dx+'px,'+dy+'px) rotate('+angle+'rad) scale('+sx+','+sy+')';
-  node.style.opacity=String(opacity);
-  ctx.save();ctx.translate(x+dx,y+dy);ctx.rotate(angle);ctx.scale(sx,sy);ctx.globalAlpha=opacity*.94;
-  polygon(pts.map(q=>({x:q.x-x,y:q.y-y})));
-  ctx.strokeStyle=i%3===0?'#f1ffff':'#92e9ff';ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
- });
+function fragments(g,tiles,p){
+ const fall=p*p*Math.min(g.w,g.h)*.18,d=ease(p);
+ ctx.save();ctx.beginPath();ctx.rect(g.x,g.y,g.gx*2,g.gy*2);ctx.clip();ctx.globalAlpha=1-p*p;
+ for(const q of tiles){
+  ctx.save();ctx.translate(q.x+q.dx*d,q.y+q.dy*d+fall);ctx.rotate(q.spin*p);
+  ctx.scale(Math.max(.25,Math.abs(Math.cos(q.flip*p)))*(1-p*.24),1-p*.28);
+  ctx.drawImage(q.sprite,q.l,q.t,q.w,q.h);ctx.restore();
+ }
  ctx.restore();
 }
+
 function mesh(g){
  const {cx,cy,gx,gy}=g, tau=Math.PI*2, wrap=a=>(a+tau)%tau;
  const angles=[-1,1].flatMap(y=>[-1,1].map(x=>wrap(Math.atan2(y*gy,x*gx))));
- for(let i=0;i<10;i++)angles.push((i+.19+unit(i)*.42)*tau/10);
+ for(let i=0;i<4;i++)angles.push((i+.19+unit(i)*.42)*tau/4);
  angles.sort((a,b)=>a-b);
  const hub={x:cx,y:cy}, rim=[], middle=[];
  angles.forEach((a,i)=>{
@@ -805,7 +850,7 @@ function mesh(g){
  return {hub,rim,middle,pieces};
 }
 function cracks(m,strength){
- ctx.save();ctx.globalAlpha=clamp(strength);ctx.strokeStyle='#f6ffff';ctx.lineWidth=1.4;ctx.shadowColor='#6edfff';ctx.shadowBlur=8;
+ ctx.save();ctx.globalAlpha=clamp(strength);ctx.strokeStyle='#f6ffff';ctx.lineWidth=1.4;
  ctx.beginPath();
  m.rim.forEach((p,i)=>{line(m.hub,m.middle[i]);line(m.middle[i],p)});
  m.middle.forEach((p,i)=>line(p,m.middle[(i+1)%m.middle.length]));ctx.stroke();ctx.restore();
@@ -815,26 +860,30 @@ function pulse(g,p,wrong=false){
  ctx.save();ctx.globalAlpha=(1-p)*.65;ctx.strokeStyle=wrong?'#ff9d78':'#bdffff';ctx.lineWidth=3*(1-p)+1;
  ctx.beginPath();ctx.arc(g.cx,g.cy,10+Math.min(g.w,g.h)*.41*p,0,Math.PI*2);ctx.stroke();ctx.restore();
 }
-function answerWord(g,word,y,scale,opacity,wrong=false,x=g.cx){
- if(opacity<=0)return;
+
+function wordBitmap(g,word,good){
  let px=Math.min(g.w*.26,g.h*.37,110);
- ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
  ctx.font='950 '+px+'px system-ui,sans-serif';
- const width=ctx.measureText(word).width;if(width>g.w*.79)px*=g.w*.79/width;
- px=Math.max(13,px*scale);
- ctx.font='950 '+px+'px system-ui,sans-serif';ctx.globalAlpha=opacity;
- ctx.strokeStyle='#031122';ctx.lineWidth=Math.max(3,px*.105);ctx.lineJoin='round';ctx.shadowColor=wrong?'#ff875c':'#69f7f0';ctx.shadowBlur=px*.19;
- const margin=Math.min(g.w/2,ctx.measureText(word).width/2+5);x=clamp(x,margin,g.w-margin);
- ctx.strokeText(word,x,y);
- ctx.shadowBlur=0;ctx.fillStyle=wrong?'#fff0de':'#f4ffff';ctx.fillText(word,x,y);
- ctx.restore();
+ const width=ctx.measureText(word).width;
+ if(width>g.w*.74)px*=g.w*.74/width;
+ const font='950 '+px+'px system-ui,sans-serif';ctx.font=font;
+ const pad=px*.28+4;
+ const b=bitmap(ctx.measureText(word).width+2*pad,px*1.35+2*pad),c=b.getContext('2d');
+ if(!c)return null;
+ c.font=font;c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';c.strokeStyle='#031122';
+ c.lineWidth=Math.max(3,px*.105);c.shadowColor=good?'#69f7f0':'#ff875c';c.shadowBlur=px*.19;
+ c.strokeText(word,b.width/2,b.height/2);c.shadowBlur=0;c.fillStyle=good?'#f4ffff':'#fff0de';
+ c.fillText(word,b.width/2,b.height/2);
+ return b;
 }
 
 function drawAnswer(g,m,x,y,scale,opacity){
  const image=m.image;
  if(!image?.complete||!image.naturalWidth||!image.naturalHeight){
-  answerWord(g,m.word,y,scale,opacity,!m.good,x);
-  return;
+  const b=m.letter;if(!b||opacity<=0)return;
+  const w=Math.min(g.w,b.width*scale),h=b.height*w/b.width;
+  x=clamp(x,w/2,g.w-w/2);ctx.save();ctx.globalAlpha=opacity;
+  ctx.drawImage(b,x-w/2,y-h/2,w,h);ctx.restore();return;
  }
  const maxW=Math.min(g.w*.32,220)*scale,maxH=Math.min(g.h*.24,130)*scale;
  const ratio=Math.min(maxW/image.naturalWidth,maxH/image.naturalHeight);
@@ -865,49 +914,50 @@ function impact(good){
 
 function clearLayers(){
  cancelAnimationFrame(raf);raf=0;motion=null;
- canvas.hidden=true;layer.hidden=true;layer.replaceChildren();
+ canvas.hidden=true;
 }
 function reset(){
  clearLayers();
  if(hiddenCard){card.classList.remove('answer-shattered');hiddenCard=false;}
 }
+
 function paint(now){
  raf=0;
  if(!motion)return;
  try{
-  const g=size();
-  if(!g.w||!g.h||!position(g)){reset();return;}
-  ctx.clearRect(0,0,g.w,g.h);
-  const {good,started,hold,btn}=motion,t=clamp((now-started)/1000,0,2);
+  const m=motion;
+  if(!m.g){
+   const g=size();
+   if(!g.w||!g.h||!position(g,m.btn)){reset();return;}
+   m.g=g;m.started=now;m.letter=wordBitmap(g,m.word,m.good);
+   if(m.good){m.mesh=mesh(g);m.tiles=[];}
+  }
+  const {g,good,hold}=m,t=clamp((now-m.started)/1000,0,2),{launch,launchX}=g;
   if(t>=(good?endAt:.93)){
-   if(good&&hold&&hiddenCard)clearLayers();else reset();
+   if(good && hold && hiddenCard)clearLayers();else reset();
    return;
   }
-  let launch=Math.min(g.h-10,g.cy+Math.min(g.h*.34,Math.max(g.gy+24,60))),launchX=g.cx;
-  if(btn?.isConnected){
-   const b=btn.getBoundingClientRect(),frame=canvas.getBoundingClientRect();
-   launchX=(b.left+b.width/2-frame.left)*g.w/(frame.width||g.w);
-   launch=(b.top+b.height/2-frame.top)*g.h/(frame.height||g.h);
-  }
+  // Build a bounded set of reusable shard textures during flight, not at impact.
+  if(good&&t>=.05&&!m.captured){m.captured=true;m.snapshot=capture(g);}
+  else if(good)prepare(m);
+  ctx.clearRect(0,0,g.w,g.h);
   if(t<hitAt){
    const u=clamp(t/hitAt),k=u*u;
-   if(u>.14&&!motion.image)drawAnswer(g,motion,mix(launchX,g.cx,k*.87),mix(launch,g.cy,k*.87),mix(1.08,.6,k*.9),.54);
-   drawAnswer(g,motion,mix(launchX,g.cx,k),mix(launch,g.cy,k),mix(1.23,.59,k),1);
+   if(u>.14&&!m.image)drawAnswer(g,m,mix(launchX,g.cx,k*.87),mix(launch,g.cy,k*.87),mix(1.08,.6,k*.9),.54);
+   drawAnswer(g,m,mix(launchX,g.cx,k),mix(launch,g.cy,k),mix(1.23,.59,k),1);
   }else if(!good){
    const p=clamp((t-hitAt)/.41);
    pulse(g,p,true);
-   drawAnswer(g,motion,mix(g.cx,launchX,ease(p)),mix(g.cy,launch,ease(p)),mix(.59,1.04,p),1-p*.83);
-  }else if(t<crackAt){
+   drawAnswer(g,m,mix(g.cx,launchX,ease(p)),mix(g.cy,launch,ease(p)),mix(.59,1.04,p),1-p*.83);
+  }else if(t<crackAt||m.tiles.length!==m.mesh.pieces.length){
    const p=clamp((t-hitAt)/(crackAt-hitAt));
-   cracks(mesh(g),Math.min(1,.45+p*3));pulse(g,p);drawAnswer(g,motion,g.cx,g.cy,.59,1-p*.92);
+   cracks(m.mesh,Math.min(1,.45+p*3));pulse(g,p);drawAnswer(g,m,g.cx,g.cy,.59,1-p);
   }else{
-   if(!motion.clips){
-    motion.clips=prepareFragments(g,mesh(g));motion.geometry=[g.x,g.y,g.gx,g.gy];
-   }else if(motion.geometry.some((x,i)=>Math.abs(x-[g.x,g.y,g.gx,g.gy][i])>1)){reset();return;}
-   const p=clamp((t-crackAt)/(endAt-crackAt));
-   fragments(g,motion.clips,p);
+   if(!m.brokeAt){m.brokeAt=t;card.classList.add('answer-shattered');hiddenCard=true;}
+   const p=clamp((t-m.brokeAt)/Math.max(.05,endAt-m.brokeAt));
+   fragments(g,m.tiles,p);
   }
-  if(t>=hitAt&&!motion.sounded){motion.sounded=true;impact(good);}
+  if(t>=hitAt&&!m.sounded){m.sounded=true;impact(good);}
   raf=requestAnimationFrame(paint);
  }catch(_){reset();}
 }
@@ -919,11 +969,12 @@ function play(answer,good,visual){
   if(!ctx)return false;
   const glyphs=Array.from(answer),word=glyphs.length>22?glyphs.slice(0,22).join('')+'…':answer;
   canvas.hidden=false;
-  motion={word,good,btn:visual?.btn,image:visual?.image,hold:state.game?.mode!=='practice',started:performance.now(),sounded:false};
+  motion={word,good,btn:visual?.btn,image:visual?.image,hold:state.game?.mode!=='practice',sounded:false};
   raf=requestAnimationFrame(paint);
   return true;
 }
 function cancelMiss(){if(motion&&!motion.good)reset();}
+window.addEventListener('resize',()=>{if(motion||hiddenCard)reset();});
 return {reset,play,cancelMiss};
 })();
 function clearAnswerFx(){AnswerImpact.reset();}
