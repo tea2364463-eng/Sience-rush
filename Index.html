@@ -166,7 +166,9 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 
 /* Decorative, click-through overlay; it never participates in input or timing. */
 #answerFx{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:5;pointer-events:none}
-#answerFx[hidden]{display:none!important}
+#answerFx[hidden],#questionFragments[hidden]{display:none!important}
+#questionFragments{position:absolute;overflow:hidden;z-index:5;pointer-events:none}
+.question.answer-shattered{opacity:0}
 @media(prefers-reduced-motion:reduce){#answerFx{display:none!important}}
 </style>
 </head>
@@ -210,6 +212,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <section id="game" class="page" hidden>
 <div class="arena">
 <canvas id="scene" aria-hidden="true"></canvas>
+<div id="questionFragments" aria-hidden="true" hidden></div>
 <canvas id="answerFx" aria-hidden="true" hidden></canvas>
 <div class="stack">
 <div class="hud"><div><small>QUESTION</small><br><strong id="number">01</strong></div><div style="text-align:center"><small id="timerLabel">TIME REMAINING</small><br><strong id="timer" class="time">30</strong></div><div style="text-align:right"><small>COMBO / SCORE</small><br><strong id="combo">0</strong> / <span id="score">0</span></div></div>
@@ -279,7 +282,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.4</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.5.5</small><div class="row"><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -699,7 +702,7 @@ function draw(ratio,phase){
   ctx.lineWidth=Math.max(2,6*z);ctx.strokeStyle=phase==='correct'?'#55e0c2':warning?'#74352e':'#2a7482';ctx.strokeRect(cx-gw,cy-gh,gw*2,gh*2);
   if(warning||phase==='correct'){const glow=ctx.createRadialGradient(cx,cy,Math.min(w,h)*.25,cx,cy,Math.max(w,h)*.7);glow.addColorStop(0,'transparent');glow.addColorStop(1,phase==='correct'?'#36d9b844':'#ff4b3f66');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);}
 }
-// Classroom version of the approved standalone answer-effect demo.
+// Shatter the displayed question card, not a separate prop.
 const AnswerImpact=(()=>{
 const canvas=$('answerFx');let ctx;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), mix=(a,b,k)=>a+(b-a)*k;
@@ -717,23 +720,68 @@ function size(){
 }
 function line(a,b){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
 function polygon(points){ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();}
-function gate(g,ghost=false){
- const {cx,cy,gx,gy}=g;
- const a=ctx.createLinearGradient(0,cy-gy,0,cy+gy);
- a.addColorStop(0,'#163854');a.addColorStop(1,'#061728');
- if(!ghost){ctx.fillStyle=a;ctx.fillRect(cx-gx-5,cy-gy-5,2*gx+10,2*gy+10);}
- ctx.strokeStyle='#4487a2';ctx.lineWidth=4;ctx.strokeRect(cx-gx-6,cy-gy-6,2*gx+12,2*gy+12);
- ctx.strokeStyle='#a6eaff';ctx.lineWidth=1;ctx.strokeRect(cx-gx-3,cy-gy-3,2*gx+6,2*gy+6);
+
+const card=$('prompt').parentElement, layer=$('questionFragments');
+let hiddenCard=false;
+function position(g){
+ const r=card.getBoundingClientRect(), frame=canvas.getBoundingClientRect();
+ const sx=g.w/(frame.width||g.w),sy=g.h/(frame.height||g.h);
+ const x=(r.left-frame.left)*sx,y=(r.top-frame.top)*sy,w=r.width*sx,h=r.height*sy;
+ if(!w||!h)return false;
+ Object.assign(g,{x,y,cx:x+w/2,cy:y+h/2,gx:w/2,gy:h/2});
+ return true;
 }
-function plate(g){
- const {cx,cy,gx,gy}=g;
- const glass=ctx.createLinearGradient(cx-gx,cy-gy,cx+gx,cy+gy);
- glass.addColorStop(0,'#e8ffff5b');glass.addColorStop(.37,'#71dfff33');glass.addColorStop(.61,'#69cfff56');glass.addColorStop(1,'#c7feff9a');
- ctx.fillStyle=glass;ctx.fillRect(cx-gx,cy-gy,2*gx,2*gy);
- ctx.strokeStyle='#c9fbffae';ctx.lineWidth=1;ctx.strokeRect(cx-gx,cy-gy,2*gx,2*gy);
- ctx.save();ctx.beginPath();ctx.rect(cx-gx,cy-gy,2*gx,2*gy);ctx.clip();
- ctx.strokeStyle='#e7ffff49';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(cx-gx*.83,cy+gy*.39);ctx.lineTo(cx+gx*.31,cy-gy*.96);ctx.stroke();
- ctx.strokeStyle='#f2ffff78';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx-gx*.62,cy+gy*.63);ctx.lineTo(cx+gx*.61,cy-gy*.94);ctx.stroke();
+function copyLook(from,to,keys){
+ const style=getComputedStyle(from);
+ for(const key of keys.split(' '))to.style[key]=style[key];
+}
+function capture(g){
+ const face=document.createElement('div'),r=card.getBoundingClientRect(),sx=g.gx*2/r.width,sy=g.gy*2/r.height;
+ copyLook(card,face,'backgroundColor backgroundImage borderTop borderRight borderBottom borderLeft borderRadius');
+ Object.assign(face.style,{position:'absolute',inset:'0',overflow:'hidden'});
+ for(const from of card.children){
+  if(from.hidden)continue;
+  const b=from.getBoundingClientRect();if(!b.width||!b.height)continue;
+  // These are visual copies only: no duplicated IDs, events, or accessible reading.
+  const to=document.createElement(from.tagName==='IMG'?'img':'div');
+  if(from.tagName==='IMG'){to.src=from.currentSrc||from.src;to.alt='';}
+  else to.textContent=from.textContent;
+  copyLook(from,to,'color fontFamily fontSize fontStyle fontWeight lineHeight letterSpacing textAlign whiteSpace overflowWrap wordBreak direction backgroundColor borderRadius objectFit objectPosition');
+  Object.assign(to.style,{position:'absolute',display:'block',
+    left:((b.left-r.left)*sx-card.clientLeft)+'px',top:((b.top-r.top)*sy-card.clientTop)+'px',
+    width:b.width*sx+'px',height:b.height*sy+'px'});
+  face.append(to);
+ }
+ return face;
+}
+function prepareFragments(g,m){
+ const face=capture(g),clips=[];
+ for(const pts of m.pieces){
+  const x=pts.reduce((sum,q)=>sum+q.x,0)/3,y=pts.reduce((sum,q)=>sum+q.y,0)/3;
+  const node=document.createElement('div');
+  Object.assign(node.style,{position:'absolute',inset:'0',clipPath:'polygon('+pts.map(q=>(q.x-g.x)+'px '+(q.y-g.y)+'px').join(',')+')',
+    transformOrigin:(x-g.x)+'px '+(y-g.y)+'px'});
+  node.append(face.cloneNode(true));clips.push({node,x,y,pts});
+ }
+ Object.assign(layer.style,{left:g.x+'px',top:g.y+'px',width:2*g.gx+'px',height:2*g.gy+'px'});
+ layer.replaceChildren(...clips.map(c=>c.node));layer.hidden=false;
+ card.classList.add('answer-shattered');hiddenCard=true;
+ return clips;
+}
+function fragments(g,clips,p){
+ const r=Math.min(g.w,g.h),fall=p*p*r*.18;
+ ctx.save();ctx.beginPath();ctx.rect(g.x,g.y,g.gx*2,g.gy*2);ctx.clip();
+ clips.forEach(({node,x,y,pts},i)=>{
+  const a=Math.atan2(y-g.cy,x-g.cx)+(unit(i+50)-.5)*.64;
+  const d=(.18+unit(i+2)*.37)*r*ease(p),dx=Math.cos(a)*d,dy=Math.sin(a)*d+fall;
+  const angle=(unit(i+9)-.5)*p*4.2,sx=Math.max(.25,Math.abs(Math.cos((1+unit(i+42)*3)*p)))*(1-p*.24),sy=1-p*.28;
+  const opacity=1-p*p;
+  node.style.transform='translate('+dx+'px,'+dy+'px) rotate('+angle+'rad) scale('+sx+','+sy+')';
+  node.style.opacity=String(opacity);
+  ctx.save();ctx.translate(x+dx,y+dy);ctx.rotate(angle);ctx.scale(sx,sy);ctx.globalAlpha=opacity*.94;
+  polygon(pts.map(q=>({x:q.x-x,y:q.y-y})));
+  ctx.strokeStyle=i%3===0?'#f1ffff':'#92e9ff';ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
+ });
  ctx.restore();
 }
 function mesh(g){
@@ -759,23 +807,7 @@ function cracks(m,strength){
  m.rim.forEach((p,i)=>{line(m.hub,m.middle[i]);line(m.middle[i],p)});
  m.middle.forEach((p,i)=>line(p,m.middle[(i+1)%m.middle.length]));ctx.stroke();ctx.restore();
 }
-function pieces(g,m,v){
- const {cx,cy}=g,r=Math.min(g.w,g.h);
- ctx.save();ctx.globalAlpha=clamp(1-v*.95);
- m.pieces.forEach((pts,i)=>{
-  const p={x:pts.reduce((s,q)=>s+q.x,0)/3,y:pts.reduce((s,q)=>s+q.y,0)/3};
-  const a=Math.atan2(p.y-cy,p.x-cx)+(unit(i+50)-.5)*.72;
-  const distance=(.27+unit(i+2)*.57)*r*ease(v);
-  ctx.save();ctx.translate(p.x+Math.cos(a)*distance,p.y+Math.sin(a)*distance+v*v*r*.16);
-  ctx.rotate((unit(i+9)-.5)*v*7);ctx.scale(Math.max(.22,Math.abs(Math.cos((1+unit(i+42)*4)*v)))*(1-v*.27),1-v*.28);
-  const coords=pts.map(q=>({x:q.x-p.x,y:q.y-p.y}));
-  polygon(coords);ctx.fillStyle=i%4===0?'#efffff':i%4===1?'#a8f2ff':i%4===2?'#57bbe5':'#b4f9f7';ctx.fill();
-  ctx.strokeStyle='#f2ffff';ctx.lineWidth=1.35;ctx.stroke();
-  if(i%4===0){ctx.strokeStyle='#6bbfdb';ctx.lineWidth=1;ctx.beginPath();line(coords[0],coords[1]);ctx.stroke();}
-  ctx.restore();
- });
- ctx.restore();
-}
+
 function pulse(g,p,wrong=false){
  ctx.save();ctx.globalAlpha=(1-p)*.65;ctx.strokeStyle=wrong?'#ff9d78':'#bdffff';ctx.lineWidth=3*(1-p)+1;
  ctx.beginPath();ctx.arc(g.cx,g.cy,10+Math.min(g.w,g.h)*.41*p,0,Math.PI*2);ctx.stroke();ctx.restore();
@@ -791,13 +823,6 @@ function answerWord(g,word,y,scale,opacity,wrong=false){
  ctx.strokeStyle='#031122';ctx.lineWidth=Math.max(3,px*.105);ctx.lineJoin='round';ctx.shadowColor=wrong?'#ff875c':'#69f7f0';ctx.shadowBlur=px*.19;
  ctx.strokeText(word,g.cx,y);
  ctx.shadowBlur=0;ctx.fillStyle=wrong?'#fff0de':'#f4ffff';ctx.fillText(word,g.cx,y);
- ctx.restore();
-}
-function outcome(g,word,failure,v){
- ctx.save();ctx.globalAlpha=clamp(v);
- const text=failure?'RETRY':'BREAK THROUGH!';
- ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='900 '+Math.max(15,Math.min(28,g.w*.064))+'px system-ui,sans-serif';
- ctx.strokeStyle='#061222';ctx.lineWidth=5;ctx.strokeText(text,g.cx,g.cy+g.gy*.65);ctx.fillStyle=failure?'#ffba9e':'#a2fff0';ctx.fillText(text,g.cx,g.cy+g.gy*.65);
  ctx.restore();
 }
 
@@ -817,42 +842,51 @@ function impact(good){
 }
 
 
+
+function clearLayers(){
+ cancelAnimationFrame(raf);raf=0;motion=null;
+ canvas.hidden=true;layer.hidden=true;layer.replaceChildren();
+}
 function reset(){
-  cancelAnimationFrame(raf);raf=0;motion=null;
-  canvas.hidden=true;
+ clearLayers();
+ if(hiddenCard){card.classList.remove('answer-shattered');hiddenCard=false;}
 }
 function paint(now){
-  raf=0;
-  if(!motion)return;
-  try {
-    const g=size();
-    if(!g.w||!g.h){reset();return;}
-    ctx.clearRect(0,0,g.w,g.h);
-    const {word,good,started}=motion, t=clamp((now-started)/1000,0,2);
-    if(t>=(good?endAt:.93)){reset();return;}
-    gate(g,true);
-    if(t<hitAt){
-      ctx.save();ctx.globalAlpha=good?.92:.28;plate(g);ctx.restore();
-      const u=clamp(t/hitAt),k=u*u;
-      if(u>.14)answerWord(g,word,mix(g.h*.79,g.cy,k*.87),mix(1.08,.6,k*.9),.54,!good);
-      answerWord(g,word,mix(g.h*.79,g.cy,k),mix(1.23,.59,k),1,!good);
-    }else if(!good){
-      ctx.save();ctx.globalAlpha=.23;plate(g);ctx.restore();
-      const p=clamp((t-hitAt)/.41);
-      pulse(g,p,true);
-      answerWord(g,word,mix(g.cy,g.h*.81,ease(p)),mix(.59,1.04,p),1-p*.83,true);
-      outcome(g,word,true,clamp(p*2));
-    }else if(t<crackAt){
-      plate(g);const p=clamp((t-hitAt)/(crackAt-hitAt));
-      cracks(mesh(g),p*4);pulse(g,p);answerWord(g,word,g.cy,.59,1-p*.92);
-    }else{
-      const p=clamp((t-crackAt)/(endAt-crackAt));
-      pieces(g,mesh(g),p);pulse(g,p);outcome(g,word,false,clamp(p*3.4));
-    }
-    if(t>=hitAt&&!motion.sounded){motion.sounded=true;impact(good);}
-    raf=requestAnimationFrame(paint);
-  }catch(_){reset();}
+ raf=0;
+ if(!motion)return;
+ try{
+  const g=size();
+  if(!g.w||!g.h||!position(g)){reset();return;}
+  ctx.clearRect(0,0,g.w,g.h);
+  const {word,good,started,hold}=motion,t=clamp((now-started)/1000,0,2);
+  if(t>=(good?endAt:.93)){
+   if(good&&hold&&hiddenCard)clearLayers();else reset();
+   return;
+  }
+  const launch=Math.min(g.h-10,g.cy+Math.min(g.h*.34,Math.max(g.gy+24,60)));
+  if(t<hitAt){
+   const u=clamp(t/hitAt),k=u*u;
+   if(u>.14)answerWord(g,word,mix(launch,g.cy,k*.87),mix(1.08,.6,k*.9),.54,!good);
+   answerWord(g,word,mix(launch,g.cy,k),mix(1.23,.59,k),1,!good);
+  }else if(!good){
+   const p=clamp((t-hitAt)/.41);
+   pulse(g,p,true);
+   answerWord(g,word,mix(g.cy,launch,ease(p)),mix(.59,1.04,p),1-p*.83,true);
+  }else if(t<crackAt){
+   const p=clamp((t-hitAt)/(crackAt-hitAt));
+   cracks(mesh(g),Math.min(1,.45+p*3));pulse(g,p);answerWord(g,word,g.cy,.59,1-p*.92);
+  }else{
+   if(!motion.clips){
+    motion.clips=prepareFragments(g,mesh(g));motion.geometry=[g.x,g.y,g.gx,g.gy];
+   }else if(motion.geometry.some((x,i)=>Math.abs(x-[g.x,g.y,g.gx,g.gy][i])>1)){reset();return;}
+   const p=clamp((t-crackAt)/(endAt-crackAt));
+   fragments(g,motion.clips,p);
+  }
+  if(t>=hitAt&&!motion.sounded){motion.sounded=true;impact(good);}
+  raf=requestAnimationFrame(paint);
+ }catch(_){reset();}
 }
+
 function play(answer,good){
   reset();
   if(!answer||!$('answerMotion').checked||matchMedia('(prefers-reduced-motion: reduce)').matches)return false;
@@ -860,7 +894,7 @@ function play(answer,good){
   if(!ctx)return false;
   const glyphs=Array.from(answer),word=glyphs.length>22?glyphs.slice(0,22).join('')+'…':answer;
   canvas.hidden=false;
-  motion={word,good,started:performance.now(),sounded:false};
+  motion={word,good,hold:state.game?.mode!=='practice',started:performance.now(),sounded:false};
   raf=requestAnimationFrame(paint);
   return true;
 }
