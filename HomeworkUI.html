@@ -185,20 +185,34 @@ function localStorageLanguage(){try{return localStorage.getItem('sience-rush-hom
 async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
  if(hwStartBusy||preparing||!['home','result'].includes(state.screen))return;
  hwStartBusy=true;
- const screen=state.screen,user=state.user,preview=state.preview,demo=!!(user.teacher||preview),begin=performance.now();
+ const screen=state.screen,view=state.screenSeq,user=state.user,preview=state.preview,demo=!!(user.teacher||preview),begin=performance.now();
+ const zh=language==='zh-CN',t=(ja,cn)=>zh?cn:ja;
+ const issue=screen==='home'?'hwStartHomeFailure':'hwStartResultFailure';
+ const current=()=>state.screen===screen&&state.screenSeq===view&&state.user===user&&state.preview===preview;
+ waitFailure(issue);
+ const busy=waitOverlay('homeworkWait','appShell',t('課題を準備中…','正在准备作业…'),t('問題と解答期間を確認しています。','正在确认题目和作答时间。'),language);
  try{
-   notice(language==='zh-CN'?'正在加载题目…':'課題を読み込み中…');
-   const data=await call('homeworkStart',id,periodId,mode,!demo&&missingOnly,preview?.email||'',language);
-   if(state.screen!==screen||state.user!==user)return;
+   const data=await boundedRead(call('homeworkStart',id,periodId,mode,!demo&&missingOnly,preview?.email||'',language),t('課題の読み込みに時間がかかっています。','加载作业超时。'));
+   if(!current())return;
    // Use server time and a monotonic clock locally. The server independently checks receipt time.
    const closes=begin+Math.max(0,data.end-data.serverNow);
-   if(performance.now()>=closes)throw Error('課題の受付が終了しました。');
+   if(performance.now()>=closes)throw Error(t('課題の受付が終了しました。','作答已截止。'));
    const mockMarks=demo?hwDemoMarks.get(hwDemoKey(id,periodId))||'':'';
    const list=demo&&missingOnly?data.questions.filter((q,i)=>mockMarks[i]!=='2'):data.questions;
-   if(!list.length)throw Error('この期間に未正解の問題はありません。');
-   if(imageRefs(list).length)await fetchImages(list);
-   if(state.screen!==screen||state.user!==user)return;
-   if(performance.now()>=closes)throw Error('課題の受付が終了しました。');
+   if(!list.length)throw Error(t('この期間に未正解の問題はありません。','本阶段没有尚未答对的题目。'));
+   const pending=imageRefs(list).filter(ref=>!imageCache.has(ref.key)).length;
+   if(pending){
+     const imageTitle=t('問題画像を読み込み中…','正在加载题目图片…');
+     const progress=(done,total)=>busy.update(imageTitle,done+' / '+total+t('枚',' 张'));
+     progress(0,pending);
+     await fetchImages(list,{
+       progress,cancelled:()=>!current(),
+       timeout:t('画像の読み込みに時間がかかっています。','加载图片超时。'),
+       missing:t('問題・選択肢画像を取得できませんでした。','无法加载题目或选项的图片。')
+     });
+   }
+   if(!current())return;
+   if(performance.now()>=closes)throw Error(t('課題の受付が終了しました。','作答已截止。'));
    state.settings=data.settings;
    const ordered=$('order').value==='difficulty',base=Core.timed(mode)?Core.startSeconds($('seconds').value,state.settings):0;
    if(Core.timed(mode)&&(!Number.isInteger(base)||base<5||base>120))throw Error('演習ホームで制限時間を確認してください。');
@@ -206,7 +220,7 @@ async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
    state.game={sessionId:uid(),sessionStartedAt:Date.now(),assignmentId:'',assignmentTitle:'',mode,base,pool:list,deck:Core.deck(list,ordered),ordered,total:list.length,answered:0,correct:0,first:0,combo:0,best:0,score:0,bosses:0,bossHp:Core.BOSSES[0].hp,endReason:'',missed:new Map(),phase:'active',frame:0,timerId:0,question:null,
      homework:{id,periodId,title:data.title,closes,mode,missingOnly,demoIndex,language:data.language,periodTotal:data.total||list.length,progress:data.progress||null,saved:false,rejected:false}};
    const game=state.game;
-   show('game');nextQuestion();startPlayWatch(game);
+   busy.end(false);show('game');nextQuestion();startPlayWatch(game);
    const close=()=>{
      if(state.game!==game||game.phase==='finished')return;
      const remain=game.homework.closes-performance.now();
@@ -214,8 +228,12 @@ async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
      game.homeworkTimer=setTimeout(close,Math.min(2147483647,Math.max(1,Math.ceil(remain))));
    };
    close();
- }catch(e){error(e);if(state.screen==='home')void hwStudent();}
- finally{hwStartBusy=false;notice('');}
+ }catch(e){
+   if(current()){
+     waitFailure(issue,t('課題を開始できませんでした。','无法开始作业。')+e.message,()=>hwBegin(id,periodId,mode,missingOnly,language),t('再試行','重试'));
+     $(issue).scrollIntoView({block:'nearest'});
+   }
+ }finally{hwStartBusy=false;busy.end();}
 }
 function hwExpired(g){
  if(!g.homework||performance.now()<g.homework.closes)return false;
@@ -379,10 +397,16 @@ function hwRenderTeacherTasks(){
  }));
  host.scrollTop=scroll;
 }
+let hwReportBusy=null,hwReportDisplayed=null;
 async function hwReport(id){
- const dialog=$('hwReport'),same=dialog.open&&hwReportId===id,seq=++hwReportLoad;
+ const dialog=$('hwReport');
+ if(dialog.open&&hwReportBusy)return;
+ const same=dialog.open&&hwReportId===id,seq=++hwReportLoad;
  if(!same){
    $('hwReportQuestions').open=false;
+   if(hwReportDisplayed?.id!==id){
+     $('hwReportTable').replaceChildren();$('hwQuestionTable').replaceChildren();hwReportDisplayed=null;
+   }
    const select=$('hwReportClass'),previous=hwReportFilters.get(id)??select.value;
    const choices=hwCatalog?.tasks.find(a=>a.id===id)?.classes||hwCatalog?.classes||[];
    select.replaceChildren(new Option('全対象クラス',''),...choices.map(c=>new Option(c,c)));
@@ -390,13 +414,18 @@ async function hwReport(id){
  }
  hwReportId=id;
  $('hwReportTitle').textContent=hwCatalog?.tasks.find(a=>a.id===id)?.title||'課題の結果';
- $('hwReportStatus').textContent='集計中…';$('hwReportTable').replaceChildren();$('hwQuestionTable').replaceChildren();
+ waitFailure('hwReportFailure');$('hwReportStatus').textContent=hwReportDisplayed?.label||'集計準備中';
  if(!dialog.open)dialog.showModal();
+ const select=$('hwReportClass'),group=select.value;select.disabled=true;
+ const busy=waitOverlay('hwReportWait','hwReportBody','課題の結果を集計中…',group||'全対象クラス');
+ hwReportBusy=busy;
  try{
-   const r=await call('homeworkTeacherReport',id,$('hwReportClass').value);
+   const r=await boundedRead(call('homeworkTeacherReport',id,group),'課題の集計に時間がかかっています。');
    if(seq!==hwReportLoad||!dialog.open||state.screen!=='admin')return;
    $('hwReportTitle').textContent=r.title+' ｜ '+r.total+'問';
-   $('hwReportStatus').textContent='表示中：'+r.students.length+'人';
+   const label='表示中：'+r.students.length+'人'+(group?'（'+group+'）':'');
+   $('hwReportStatus').textContent=label;
+   hwReportDisplayed={id,group,label};
    table('hwReportTable',['クラス','生徒',...r.periods.map(p=>p.label),'内訳'],r.students.map(s=>[s.className,s.name,...s.periods.map(p=>hwSummary(p,r.total)),
      hwButton('問題別の内訳',()=>{
        $('hwDetailTitle').textContent=s.name+' の問題別結果';
@@ -405,11 +434,22 @@ async function hwReport(id){
        $('hwDetails').replaceChildren(list);$('hwDetailsDialog').showModal();
      })]));
    table('hwQuestionTable',['問題',...r.periods.map(p=>p.label+'（正解者／対象）')],r.questions.map((q,i)=>[q,...r.periods.map((p,j)=>r.students.filter(s=>s.periods[j].status[i]==='2').length+'／'+r.students.length)]));
- }catch(e){if(seq===hwReportLoad)$('hwReportStatus').textContent='集計を読み込めませんでした：'+e.message;}
+ }catch(e){
+   if(seq===hwReportLoad&&dialog.open){
+     $('hwReportStatus').textContent=hwReportDisplayed?.label||'表示できる集計がありません';
+     waitFailure('hwReportFailure','課題の結果を読み込めませんでした。'+e.message+(hwReportDisplayed?' 前回の集計を表示しています。':''),()=>hwReport(id));
+   }
+ }finally{
+   if(seq===hwReportLoad){select.disabled=false;busy.end();hwReportBusy=null;}
+ }
 }
-$('hwReportBack').onclick=()=>$('hwReport').close();
+function cancelHwReportRead(){
+ ++hwReportLoad;hwReportBusy?.end(false);hwReportBusy=null;$('hwReportClass').disabled=false;
+}
+$('hwReportBack').onclick=()=>{cancelHwReportRead();$('hwReport').close();};
 $('hwDetailsBack').onclick=()=>$('hwDetailsDialog').close();
-$('hwReport').addEventListener('close',()=>{if(!$('hwReport').open)++hwReportLoad;});
+$('hwReport').addEventListener('cancel',cancelHwReportRead);
+$('hwReport').addEventListener('close',()=>{if(!$('hwReport').open&&hwReportBusy)cancelHwReportRead();});
 $('hwRefreshStudent').onclick=hwStudent;
 $('hwRetry').onclick=hwFlush;$('hwResultRetry').onclick=hwFlush;
 $('hwReportClass').onchange=()=>{if(hwReportId){hwReportFilters.set(hwReportId,$('hwReportClass').value);void hwReport(hwReportId);}};

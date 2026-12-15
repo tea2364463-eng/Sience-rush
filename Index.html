@@ -258,10 +258,29 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
  #admin>div[data-admin-panel]{padding:10px}
 }
 
+/* Shared loading treatment. The backdrop is never shown for fast reads. */
+.wait-mask{position:absolute;inset:0;z-index:7;display:grid;place-items:center;padding:14px;background:#071320c9;cursor:wait;border-radius:inherit}
+.wait-mask.wait-full{position:fixed;z-index:1000;border-radius:0}
+@supports(backdrop-filter:blur(3px)){.wait-mask{background:#07132097;backdrop-filter:blur(3px)}}
+.wait-card{display:flex;gap:14px;align-items:center;width:min(100%,365px);padding:17px 19px;border:1px solid #547891;border-radius:14px;background:#152b40;color:#eff9ff;box-shadow:0 10px 36px #0209148c}
+.wait-card>div{min-width:0}
+.wait-card strong{display:block;line-height:1.4;font-size:clamp(1rem,4vw,1.2rem);overflow-wrap:anywhere}
+.wait-card small{display:block;color:#c7dae8;line-height:1.4;margin-top:4px}
+.wait-card small:empty{display:none}
+.wait-spinner{width:25px;height:25px;flex:none;border-radius:50%;border:3px solid #506e87;border-top-color:#78ead2;animation:wait-spin .85s linear infinite}
+@keyframes wait-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.wait-spinner{animation:none}}
+#admin>#dashboard{position:relative;padding:0;overflow:hidden}
+#dashBody{display:flex;flex:1 1 0;min-height:0;overflow:auto;flex-direction:column;gap:10px;padding:clamp(10px,2vw,20px);scrollbar-gutter:stable}
+#dashBody>*{flex-shrink:0}
+#hwReportWorkspace{position:relative;display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+.wait-failure{align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #8a6558;border-radius:8px;background:#382931;color:#ffe0d2;overflow-wrap:anywhere}
+.wait-failure span{min-width:0;flex:1 1 180px}
+.wait-failure button{flex:none}
 </style>
 </head>
 <body>
-<div class="shell">
+<div class="shell" id="appShell">
 <header class="top">
 <div class="logo"><span>MISSION / KNOWLEDGE RETRIEVAL</span><h1>Sience Rush</h1><small>理科用語演習</small></div>
 <div class="row"><span id="identity" class="muted">接続中…</span><button id="adminBtn" hidden>教員管理</button><button id="homeBtn" hidden>演習ホーム</button><button id="previewExit" hidden>管理画面に戻る</button></div>
@@ -273,7 +292,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <section id="home" class="page stack" hidden>
 <div id="playBlockedBanner" class="panel stack play-blocked-banner" hidden><h2>プレイ禁止中</h2><p>教員により演習が制限されています。解除されるまでプレイできません。</p><div class="row"><button id="refreshPlayAccess" type="button">利用制限を再確認</button></div></div>
 <div id="hwStudentPanel" class="panel stack" aria-labelledby="hwHomeTitle" hidden><div class="ui-head"><div><span class="ui-eyebrow">先生からの課題</span><h2 id="hwHomeTitle">課題</h2></div><button class="ui-secondary" type="button" id="hwRefreshStudent">課題を再確認</button></div>
-<p class="muted">「課題を解く」から始め、期間内に送信した記録が、この課題の到達率に反映されます。</p><div id="hwStudentStatus" class="ui-inline-status" role="status"></div><div id="hwList" class="stack"></div></div>
+<p class="muted">「課題を解く」から始め、期間内に送信した記録が、この課題の到達率に反映されます。</p><div id="hwStartHomeFailure" class="wait-failure row" hidden><span role="alert"></span><button type="button" class="ui-secondary">再試行</button></div><div id="hwStudentStatus" class="ui-inline-status" role="status"></div><div id="hwList" class="stack"></div></div>
 <div id="missionBlockedBanner" class="panel stack" hidden><h2>SELECT MISSION は停止中</h2><p>課題に取り組むときは、上の「課題を解く」から始めてください。</p><div class="row"><button id="refreshMissionAccess" type="button">利用制限を再確認</button></div></div>
 <div id="missionPanel" class="panel stack">
 <div><span class="ui-eyebrow">SELECT MISSION</span><h2>通常演習</h2><p class="mission-callout">練習用です。ここで解いても課題の成績には入りません。</p></div>
@@ -318,19 +337,19 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 </div></div>
 </section>
 <section id="result" class="page stack" hidden>
-<div class="panel stack"><span class="tag">MISSION REPORT</span><h2 id="resultTitle">演習終了</h2><div class="grid" id="metrics"></div><p id="resultText" class="muted"></p><section id="hwResultOverview" aria-label="課題の記録" hidden><div class="stat">今回の正解数<strong id="hwRunCorrect"></strong></div><div class="stat">期間全体の到達率<strong id="hwPeriodProgress"></strong></div><div class="row between ui-inline-status" id="hwResultStateWrap"><span id="hwResultState" role="status"></span><button id="hwResultRetry" type="button" hidden>課題の記録を再送</button></div></section><div id="newTitles" class="stack" hidden></div><div class="row"><button id="again" class="primary">もう一度</button><button id="reviewNow">間違えた問題に挑戦</button><button id="resultHome">ホーム</button><button id="retrySave" hidden>記録を再送信</button></div></div>
+<div class="panel stack"><span class="tag">MISSION REPORT</span><h2 id="resultTitle">演習終了</h2><div class="grid" id="metrics"></div><p id="resultText" class="muted"></p><div id="hwStartResultFailure" class="wait-failure row" hidden><span role="alert"></span><button type="button" class="ui-secondary">再試行</button></div><section id="hwResultOverview" aria-label="課題の記録" hidden><div class="stat">今回の正解数<strong id="hwRunCorrect"></strong></div><div class="stat">期間全体の到達率<strong id="hwPeriodProgress"></strong></div><div class="row between ui-inline-status" id="hwResultStateWrap"><span id="hwResultState" role="status"></span><button id="hwResultRetry" type="button" hidden>課題の記録を再送</button></div></section><div id="newTitles" class="stack" hidden></div><div class="row"><button id="again" class="primary">もう一度</button><button id="reviewNow">間違えた問題に挑戦</button><button id="resultHome">ホーム</button><button id="retrySave" hidden>記録を再送信</button></div></div>
 <div class="panel stack"><h3>復習が必要な問題</h3><div id="misses"></div></div>
 </section>
 <section id="admin" class="page stack" hidden>
 <nav class="tabs admin-nav" aria-label="教員管理メニュー"><div class="admin-nav-group"><button data-tab="dashboard" aria-pressed="true">ダッシュボード</button><button id="goTimeSettings" type="button" aria-pressed="false">解答時間・モード設定</button><button data-tab="classroom" aria-pressed="false">授業コントロール</button><button data-tab="homeworkAdmin" aria-pressed="false">課題</button><button data-tab="bank" aria-pressed="false">問題管理</button><button data-tab="roster" aria-pressed="false">生徒名簿</button></div><div class="admin-nav-group"><button class="ui-secondary" id="openPreview">生徒画面プレビュー</button><button class="ui-secondary" id="refreshAdmin">更新</button></div></nav>
-<div id="dashboard" data-admin-panel class="panel stack"><div class="ui-head"><h2>学習ダッシュボード</h2></div>
+<div id="dashboard" data-admin-panel class="panel stack"><div id="dashBody"><div class="ui-head"><h2>学習ダッシュボード</h2></div><div id="dashFailure" class="wait-failure row" hidden><span role="alert"></span><button type="button" class="ui-secondary">再試行</button></div>
 <div class="dash-filters"><label>対象期間<select id="days"><option value="7">過去7日</option><option value="30" selected>過去30日</option><option value="90">過去90日</option><option value="365">過去1年</option><option value="0">全期間</option></select></label><label>学級<select id="classFilter"><option value="">全学級</option></select></label><label>単元<select id="unitFilter"><option value="">全単元</option></select></label><label>授業セット<select id="assignmentFilter"><option value="">すべて</option></select></label><button id="loadDash">集計を更新</button></div>
 <div id="dashStats" class="grid"></div>
 <div class="tabs dashboard-subnav"><button type="button" data-dash-tab="dashStudents" aria-pressed="true">生徒別</button><button type="button" data-dash-tab="dashUnits" aria-pressed="false">単元別</button><button type="button" data-dash-tab="dashItems" aria-pressed="false">問題別・つまずき</button></div>
 <div id="dashStudents" class="dashboard-pane"><div class="row between"><h3>生徒別学習状況</h3><small>名簿順・未演習者を含む</small></div><div id="studentTable" class="table-wrap"></div></div>
 <div id="dashUnits" class="dashboard-pane" hidden><h3>単元別学習状況</h3><div id="unitTable" class="table-wrap"></div></div>
 <div id="dashItems" class="dashboard-pane" hidden><h3>つまずきの多い問題（初回正答率の低い順）</h3><div id="itemTable" class="table-wrap"></div></div>
-</div>
+</div><div id="dashboardWait" class="wait-mask " hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div></div>
 <dialog id="logs" class="student-log-dialog" aria-labelledby="logDialogTitle"><div class="log-dialog-head"><h2 id="logDialogTitle">個人の学習ログ</h2><button id="closeStudentLog" type="button">閉じる ✕</button></div><div class="log-dialog-body" id="logDialogBody"><div id="logError" role="alert"></div>
 <div class="log-toolbar"><label>生徒<select id="logStudent"></select></label><label>期間<select id="logDays"><option value="7">7日</option><option value="30" selected>30日</option><option value="90">90日</option><option value="365">1年</option><option value="0">全期間</option></select></label><label>モード<select id="logMode"><option value="">すべて</option><option value="normal">通常演習</option><option value="endless">ENDLESS</option><option value="review">復習</option><option value="practice">練習</option><option value="dungeon">ダンジョン</option></select></label><button id="loadLogs">表示</button></div>
 <div id="logSummary" class="grid log-summary"></div><div id="logHistoryTable" class="table-wrap"></div><div class="row"><button id="logPrev">前へ</button><span id="logPage"></span><button id="logNext">次へ</button></div>
@@ -344,9 +363,9 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="hwTeacherList" class="table-wrap"></div>
 <dialog id="hwReport" class="student-log-dialog hw-dialog" aria-labelledby="hwReportTitle">
 <div class="log-dialog-head"><h2 id="hwReportTitle">課題の結果</h2><button class="ui-secondary" id="hwReportBack" type="button">課題一覧に戻る</button></div>
-<div class="log-dialog-body"><div class="ui-head"><label>集計するクラス<select id="hwReportClass"></select></label><small id="hwReportStatus" role="status"></small></div>
+<div id="hwReportWorkspace"><div class="log-dialog-body" id="hwReportBody"><div id="hwReportFailure" class="wait-failure row" hidden><span role="alert"></span><button type="button" class="ui-secondary">再試行</button></div><div class="ui-head"><label>集計するクラス<select id="hwReportClass"></select></label><small id="hwReportStatus" role="status"></small></div>
 <div id="hwReportTable" class="table-wrap"></div>
-<details id="hwReportQuestions" class="ui-nested"><summary>クラスの問題別正解者数</summary><div id="hwQuestionTable" class="table-wrap"></div></details></div></dialog>
+<details id="hwReportQuestions" class="ui-nested"><summary>クラスの問題別正解者数</summary><div id="hwQuestionTable" class="table-wrap"></div></details></div><div id="hwReportWait" class="wait-mask " hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div></div></dialog>
 <dialog id="hwDetailsDialog" class="student-log-dialog hw-dialog" aria-labelledby="hwDetailTitle"><div class="log-dialog-head"><h2 id="hwDetailTitle">問題別結果</h2><button class="ui-secondary" id="hwDetailsBack" type="button">生徒一覧に戻る</button></div><div id="hwDetails" class="log-dialog-body"></div></dialog>
 <details id="hwEditor" class="ui-fold"><summary id="hwEditorTitle">新しい課題</summary><div class="fold-body">
 <form id="hwForm" class="stack">
@@ -396,8 +415,9 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.5 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.6 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
+<div id="homeworkWait" class="wait-mask wait-full" hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div>
 <?!= core ?>
 <?!= bossArt ?>
 <script>
@@ -410,12 +430,46 @@ const modeNames={normal:'通常演習',endless:'ENDLESS',review:'復習',practic
 const reasonNames={complete:'完了・クリア',timeout:'時間切れ',quit:'途中終了',skip:'パス終了',blocked:'教員による停止',unknown:'終了不明'};
 const formatLogTime=t=>t?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(t)):'—';
 
-const state={user:null,questions:[],settings:null,mode:'normal',review:new Set(),queue:[],sending:false,game:null,admin:null,edit:null,screen:'loading'};
+const state={screenSeq:0,user:null,questions:[],settings:null,mode:'normal',review:new Set(),queue:[],sending:false,game:null,admin:null,edit:null,screen:'loading'};
 const call=(name,...args)=>new Promise((resolve,reject)=>{google.script.run.withSuccessHandler(resolve).withFailureHandler(e=>reject(Error(e.message||String(e))))[name](...args);});
 const error=e=>{$('error').textContent=e?String(e.message||e):'';};
 const notice=s=>{$('notice').textContent=s||'';};
+const activeWaits=new Map();
+function waitOverlay(id,content,title,detail='',language='ja'){
+  activeWaits.get(id)?.end(false);
+  const veil=$(id),scope=$(content),focus=document.activeElement,head=veil.querySelector('[data-wait-title]'),sub=veil.querySelector('[data-wait-detail]');
+  let ended=false,wasVisible=false;
+  const update=(t,d='')=>{if(!ended){head.textContent=t;sub.textContent=d;}};
+  veil.lang=language;update(title,detail);scope.setAttribute('aria-busy','true');
+  const handle={update,end(restore=true){
+    if(ended)return;
+    ended=true;clearTimeout(timer);scope.removeAttribute('aria-busy');
+    if(wasVisible){scope.inert=false;veil.hidden=true;if(restore&&focus?.isConnected&&focus.getClientRects().length)focus.focus({preventScroll:true});}
+    if(activeWaits.get(id)===handle)activeWaits.delete(id);
+  }};
+  const timer=setTimeout(()=>{
+    if(ended)return;
+    wasVisible=true;veil.hidden=false;
+    if(scope.contains(document.activeElement)&&veil.getClientRects().length)veil.focus({preventScroll:true});
+    scope.inert=true;
+  },180);
+  activeWaits.set(id,handle);
+  return handle;
+}
+// Timeout only read requests. A late response is ignored, and retry can't duplicate any write.
+function boundedRead(promise,timeoutMessage,ms=45000){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error(timeoutMessage)),ms);
+    Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});
+  });
+}
+function waitFailure(id,message='',retry,label='再試行'){
+  const box=$(id),button=box.querySelector('button');
+  box.hidden=!message;box.querySelector('span').textContent=message;button.textContent=label;
+  button.onclick=message&&retry?retry:null;button.hidden=!(message&&retry);
+}
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
-function show(id){if(id!=='game'){clearAnswerFx();BossMotion.stop();stopBgm();stopPlayWatch();}state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');if(id==='home'){if(typeof hwStudent==='function')void hwStudent();}else $('hwStudentPanel').hidden=true;}
+function show(id){state.screenSeq++;if(id!==state.screen){activeWaits.get('homeworkWait')?.end(false);waitFailure('hwStartHomeFailure');waitFailure('hwStartResultFailure');}if(id!=='game'){clearAnswerFx();BossMotion.stop();stopBgm();stopPlayWatch();}state.screen=id;document.body.dataset.screen=id;screens.forEach(s=>$(s).hidden=s!==id);$('homeBtn').hidden=id==='home'||id==='game'||id==='loading';$('adminBtn').hidden=!state.user?.teacher||id==='admin'||id==='game';error('');notice('');if(id==='home'){if(typeof hwStudent==='function')void hwStudent();}else $('hwStudentPanel').hidden=true;}
 function readLocal(key,fallback){if(state.preview)return fallback;try{return JSON.parse(localStorage.getItem('science-core:'+state.user.email+':'+key))??fallback;}catch(e){return fallback;}}
 function writeLocal(key,value){if(state.preview)return true;try{localStorage.setItem('science-core:'+state.user.email+':'+key,JSON.stringify(value));return true;}catch(e){return false;}}
 function persist(){const ok=writeLocal('pending',state.queue);$('sync').textContent=state.queue.length?'未送信 '+state.queue.length+'件'+(ok?'（端末に保持）':'（再読み込みしないでください）'):'記録同期済み';$('retrySave').hidden=!state.queue.length;$('syncRetry').hidden=!state.queue.some(b=>b.ready!==false);}
@@ -528,12 +582,18 @@ const choiceImageKey=(q,c)=>q.id+'#choice#'+c.id+':'+q.revision;
 function imageRefs(questions){
   return questions.flatMap(q=>[...(q.hasImage?[{id:q.id,revision:q.revision,key:imageKey(q)}]:[]),...(q.choices||[]).filter(c=>c.hasImage).map(c=>({id:q.id+'#choice#'+c.id,revision:q.revision,key:choiceImageKey(q,c)}))]);
 }
-async function fetchImages(questions){
+async function fetchImages(questions,options){
   const needed=imageRefs(questions).filter(ref=>!imageCache.has(ref.key));
   for(let i=0;i<needed.length;i+=6){
-    const group=needed.slice(i,i+6),received=await call('getQuestionImages',group.map(({id,revision})=>({id,revision})));
-    for(const ref of group){const src=received[ref.key];if(!src)throw Error('問題・選択肢画像を取得できませんでした。再読み込みしてお試しください。');const img=new Image();img.src=src;await img.decode();imageCache.set(ref.key,src);}
-    notice('画像を読み込み中… '+Math.min(i+6,needed.length)+' / '+needed.length);
+    if(options?.cancelled())return;
+    const group=needed.slice(i,i+6),request=call('getQuestionImages',group.map(({id,revision})=>({id,revision})));
+    const received=options?await boundedRead(request,options.timeout):await request;
+    if(options?.cancelled())return;
+    for(const ref of group){const src=received[ref.key];if(!src)throw Error(options?.missing||'問題・選択肢画像を取得できませんでした。再読み込みしてお試しください。');const img=new Image();img.src=src;
+      if(options)await boundedRead(img.decode().catch(()=>{throw Error(options.missing);}),options.timeout);else await img.decode();
+      imageCache.set(ref.key,src);
+    }
+    if(options)options.progress(Math.min(i+6,needed.length),needed.length);else notice('画像を読み込み中… '+Math.min(i+6,needed.length)+' / '+needed.length);
   }
 }
 let preparing=false,playWatchTimer=0;
@@ -1245,12 +1305,30 @@ function restrictionControl(s){
   if(!s.playBlocked)btn.classList.add('danger');btn.setAttribute('aria-label',(s.name||s.email)+(s.playBlocked?' のプレイ禁止を解除':' のプレイを禁止'));
   cell.append(status,btn);return cell;
 }
-let adminLoading=false;
-async function adminRefresh(){if(state.preview||adminLoading)return;adminLoading=true;$('openPreview').disabled=true;try{const data=await call('getTeacherData');state.admin=data;state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment||null;if(!state.assignment)state.scope='free';else if(!state.scope)state.scope='assigned';renderBank();renderRoster();renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderAssignmentEditor();setFormValues($('settingsForm'),data.settings);updateTimePolicyEditor();renderModePolicyEditor();applyTimePolicy();renderClassroom();renderLogStudents();await dashboard();notice('管理データを更新しました。');}catch(e){error(e);}finally{adminLoading=false;$('openPreview').disabled=false;}}
-let dashSeq=0;
-async function dashboard(){
-  if(state.preview)return;const seq=++dashSeq;$('loadDash').disabled=true;
-  try{const data=await call('getDashboard',{days:Number($('days').value),className:$('classFilter').value,unit:$('unitFilter').value,assignmentId:$('assignmentFilter').value});if(seq!==dashSeq||state.preview)return;
+let adminLoading=false,dashBusy=false,dashDisplayed=false;
+async function adminRefresh(){
+  if(state.preview||adminLoading||dashBusy)return;
+  adminLoading=true;$('openPreview').disabled=true;$('loadDash').disabled=true;waitFailure('dashFailure');
+  const busy=waitOverlay('dashboardWait','dashBody','管理データを読み込み中…','問題と設定を確認しています。');
+  try{
+    const data=await boundedRead(call('getTeacherData'),'管理データの読み込みに時間がかかっています。');
+    if(state.screen!=='admin'||state.preview)return;
+    state.admin=data;state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment||null;
+    if(!state.assignment)state.scope='free';else if(!state.scope)state.scope='assigned';
+    renderBank();renderRoster();renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderAssignmentEditor();setFormValues($('settingsForm'),data.settings);updateTimePolicyEditor();renderModePolicyEditor();applyTimePolicy();renderClassroom();renderLogStudents();
+    if(await dashboard(busy)&&state.screen==='admin')notice('管理データを更新しました。');
+  }catch(e){
+    if(state.screen==='admin'){waitFailure('dashFailure','管理データを読み込めませんでした。'+e.message,adminRefresh);if($('dashboard').hidden)error(e);}
+  }finally{adminLoading=false;$('openPreview').disabled=false;$('loadDash').disabled=false;busy.end();}
+}
+async function dashboard(shared){
+  if(state.preview||dashBusy||adminLoading&&!shared)return false;
+  dashBusy=true;clearDashboardFailure();$('loadDash').disabled=true;
+  const busy=shared||waitOverlay('dashboardWait','dashBody','学習データを集計中…','表示の準備ができるまでお待ちください。');
+  busy.update('学習データを集計中…','表示の準備ができるまでお待ちください。');
+  try{
+    const data=await boundedRead(call('getDashboard',{days:Number($('days').value),className:$('classFilter').value,unit:$('unitFilter').value,assignmentId:$('assignmentFilter').value}),'集計に時間がかかっています。');
+    if(state.screen!=='admin'||state.preview)return false;
     if(state.admin){state.admin.allPlayBlocked=!!data.allPlayBlocked;state.admin.missionBlocked=!!data.missionBlocked;}renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderClassroom();
     options($('classFilter'),data.classes,'全学級');options($('unitFilter'),data.availableUnits,'全単元');const filter=$('assignmentFilter'),previous=filter.value;filter.replaceChildren(new Option('すべて',''),new Option('自由演習','__free__'));for(const a of data.assignments||[])filter.add(new Option(a.title,a.id));if(Array.from(filter.options).some(o=>o.value===previous))filter.value=previous;
     state.dashboardStudents=data.students;renderLogStudents();const sum=data.students.reduce((a,s)=>({n:a.n+s.attempted,first:a.first+s.first,active:a.active+(s.attempted>0?1:0),today:a.today+s.today}),{n:0,first:0,active:0,today:0});
@@ -1258,8 +1336,15 @@ async function dashboard(){
     table('studentTable',['学級','氏名 / メール','詳細','個別制限','演習回数','解答数','初回正答率','最終正答率','ENDLESS最高','累計スコア','最高スコア（集計範囲）','ボス討伐最高','最終演習'],data.students.map(s=>[s.className||'未登録',s.name?s.name+' / '+s.email:s.email,action('詳細',()=>openStudentLog(s.email)),restrictionControl(s),s.sessions,s.attempted,rate(s.first,s.attempted),rate(s.correct,s.attempted),s.endless,(s.score||0).toLocaleString('ja-JP'),s.maxScore??'—',s.bosses||0,s.lastAt?formatLogTime(s.lastAt)+' ('+s.lastTimeKind+')':s.last||'未演習']));
     table('unitTable',['単元','解答数','初回正答率','最終正答率'],data.units.map(u=>[u.unit,u.attempted,rate(u.first,u.attempted),rate(u.correct,u.attempted)]));
     table('itemTable',['単元','問題','解答数','初回正答率','再解答回数'],data.items.map(q=>[q.unit,q.question,q.attempted,rate(q.first,q.attempted),q.wrong]));
-  }catch(e){error(e);}finally{if(seq===dashSeq)$('loadDash').disabled=false;}
+    dashDisplayed=true;return true;
+  }catch(e){
+    if(state.screen==='admin'&&!state.preview){
+      waitFailure('dashFailure','集計できませんでした。'+e.message+(dashDisplayed?' 前回の集計を表示しています。':''),()=>dashboard());
+    }
+    return false;
+  }finally{dashBusy=false;$('loadDash').disabled=false;busy.end();}
 }
+function clearDashboardFailure(){waitFailure('dashFailure');}
 let imageDraft, imageSequence=0,imageBusy=false;
 let choiceDrafts=Array.from({length:4},()=>''),choiceLoading=false,choiceLoadFailed=false,choicePending=new Set(),choiceEditGeneration=0;
 function updateChoiceFields(){
@@ -1454,7 +1539,7 @@ $$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 function updateTimeShortcut(){const active=!$('classroom').hidden&&!$('config').hidden;$('goTimeSettings').setAttribute('aria-pressed',String(active));}
 function openAdminTab(id){$$('[data-tab]').forEach(x=>{const active=x.dataset.tab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.tab).hidden=!active;});$(id).scrollTop=0;updateTimeShortcut();}
 function openClassTab(id){$$('[data-class-tab]').forEach(x=>{const active=x.dataset.classTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.classTab).hidden=!active;});$('classroom').scrollTop=0;updateTimeShortcut();}
-function openDashboardTab(id){$$('[data-dash-tab]').forEach(x=>{const active=x.dataset.dashTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.dashTab).hidden=!active;});$('dashboard').scrollTop=0;}
+function openDashboardTab(id){$$('[data-dash-tab]').forEach(x=>{const active=x.dataset.dashTab===id;x.setAttribute('aria-pressed',String(active));$(x.dataset.dashTab).hidden=!active;});$('dashBody').scrollTop=0;}
 function openTimeSettings(){openAdminTab('classroom');openClassTab('config');}
 $('goTimeSettings').onclick=openTimeSettings;$('restrictionModeSettings').onclick=openTimeSettings;
 $$('[data-dash-tab]').forEach(b=>b.onclick=()=>openDashboardTab(b.dataset.dashTab));
@@ -1467,7 +1552,7 @@ $('answerMotion').onchange=()=>{if(!$('answerMotion').checked)clearAnswerFx();};
 $('start').onclick=start;$('submit').onclick=submit;$('skip').onclick=()=>settle(performance.now()>=state.game.deadline?'timeout':'skip');$('quit').onclick=()=>{if(confirm('演習を終了しますか？ 解答済みの記録は保存します。'))finish();};$('again').onclick=()=>{const h=state.game?.homework;return h?hwBegin(h.id,h.periodId,h.mode,h.missingOnly,h.language):start();};
 function home(){show('home');updateUnits();void flush();}
 $('homeBtn').onclick=home;$('resultHome').onclick=home;$('reviewNow').onclick=()=>{const h=state.game?.homework;if(h)return hwBegin(h.id,h.periodId,'review',true,h.language);if(missionUnavailable()||!Core.modeAllowed('review',state.settings,state.user.teacher))return;const g=state.game;state.review=new Set([...state.review,...g.missed.keys()]);writeLocal('review',Array.from(state.review));$('grade').value='';$('difficulty').value='';updateUnits();$('unit').value='';setMode('review');home();};
-$('adminBtn').onclick=()=>{show('admin');void adminRefresh();};$('refreshAdmin').onclick=adminRefresh;$('loadDash').onclick=dashboard;$('bankSearch').oninput=renderBank;$('newQuestion').onclick=()=>editQuestion(null);$('retrySave').onclick=flush;$('syncRetry').onclick=flush;$('reloadBtn').onclick=()=>location.reload();
+$('adminBtn').onclick=()=>{show('admin');void adminRefresh();};$('refreshAdmin').onclick=adminRefresh;$('loadDash').onclick=()=>dashboard();$('bankSearch').oninput=renderBank;$('newQuestion').onclick=()=>editQuestion(null);$('retrySave').onclick=flush;$('syncRetry').onclick=flush;$('reloadBtn').onclick=()=>location.reload();
 window.addEventListener('online',flush);window.addEventListener('beforeunload',e=>{if(!state.preview&&(state.queue.length||hwQueue.length||state.game?.phase==='active'||state.game?.phase==='feedback')){e.preventDefault();e.returnValue='';}});
 if(matchMedia('(prefers-reduced-motion: reduce)').matches)$('motion').checked=false;
 /* Student history is fetched only on demand, in pages of 25 sessions. */
