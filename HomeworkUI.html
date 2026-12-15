@@ -115,6 +115,7 @@ async function hwStudent(){
          if(modes.includes(state.mode))mode.value=state.mode;
          if(modes.length){
            const begin=hwButton('課題を解く',()=>hwBegin(task.id,period.id,mode.value,false,task.hasChinese?lang.value:'ja'));
+           begin.classList.add('primary');
            const retry=p.correct<task.total?hwButton('まだ正解していない問題だけ',()=>hwBegin(task.id,period.id,mode.value,true,task.hasChinese?lang.value:'ja')):null;
            const nameZh={normal:'普通练习',endless:'无尽模式',review:'复习',practice:'不限时练习',dungeon:'挑战模式'};
            const setLanguage=()=>{
@@ -124,7 +125,7 @@ async function hwStudent(){
              if(retry)retry.textContent=zh?'只做尚未答对的题目':'まだ正解していない問題だけ';
            };
            if(task.hasChinese){lang.onchange=()=>{try{localStorage.setItem('sience-rush-homework-language',lang.value);}catch(_){}setLanguage();};row.append(lang);}
-           setLanguage();row.append(mode,begin);if(retry)row.append(retry);
+           setLanguage();row.append(begin,mode);if(retry)row.append(retry);
          }else row.append(hwText('small','教員の設定で利用できるモードがありません。'));
          box.append(row);
        }

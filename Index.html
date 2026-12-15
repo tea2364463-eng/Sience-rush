@@ -191,6 +191,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="playBlockedBanner" class="panel stack play-blocked-banner" hidden><h2>プレイ禁止中</h2><p>教員により演習が制限されています。解除されるまでプレイできません。</p><div class="row"><button id="refreshPlayAccess" type="button">利用制限を再確認</button></div></div>
 <div id="hwStudentPanel" class="panel stack" hidden><div class="row between"><h2>課題</h2><button type="button" id="hwRefreshStudent">課題を再確認</button></div>
 <p class="muted">課題として開始し、期間内に送信した記録だけを集計します。下の授業指定・通常演習は練習用です。</p><div id="hwStudentStatus" role="status"></div><div id="hwList" class="stack"></div></div>
+<div id="missionBlockedBanner" class="panel stack" hidden><h2>SELECT MISSION は停止中</h2><p>課題に取り組むときは、上の「課題を解く」から始めてください。</p><div class="row"><button id="refreshMissionAccess" type="button">利用制限を再確認</button></div></div>
 <div id="missionPanel" class="panel stack">
 <div><span class="tag">SELECT MISSION</span><h2>演習モードを選択</h2><p class="muted">キーボードで答え、迫るゲートを突破しよう。</p></div>
 <div id="assignmentBanner" class="assignment-banner" hidden><div><span class="tag">CLASS MISSION</span><strong id="assignedTitle"></strong><small id="assignedInfo"></small></div><div class="row" id="scopeButtons"><button data-scope="assigned" aria-pressed="true">授業指定</button><button data-scope="free" aria-pressed="false">自由演習</button></div></div>
@@ -282,7 +283,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 </div>
 <div id="classroom" data-admin-panel class="panel stack" hidden>
 <div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">解答時間・モード設定</button></div>
-<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><div class="row"><button id="overviewTimeSettings" type="button">解答時間・モードを変更</button></div><div id="globalPlayClass" class="row between"></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・個別のプレイ禁止は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
+<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><div class="row"><button id="overviewTimeSettings" type="button">解答時間・モードを変更</button></div><div id="globalPlayClass" class="row between"></div><div id="missionPlayClass" class="row between"></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・個別のプレイ禁止や SELECT MISSION の制限は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
 <div id="assignments" class="panel stack" hidden>
 <h3>授業用の問題セット</h3><p class="muted">授業で扱った問題を選んで保存。公開すると生徒のホームに表示されます。現在公開できるセットは全学級共通で1件です。名前を入力せず「公開する」を押すと、セット名が自動で付きます。公開方法は下の選択欄で指定します。</p>
 <div class="row"><label style="flex:1">保存済みセット<select id="assignmentSelect"><option value="">新規セット</option></select></label><button id="newAssignment">新規セット</button><button id="pauseAssignment">公開停止</button></div>
@@ -309,7 +310,7 @@ body[data-preview="phone"] #choices[data-count="3"]{grid-template-columns:repeat
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.3 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.4 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <?!= core ?>
 <?!= bossArt ?>
@@ -396,7 +397,9 @@ function updateModeControls(){
   const hint=$('modeRestrictionHint');hint.hidden=allowed.length===Core.MODES.length;hint.textContent=allowed.length?'教員が許可している演習モードを選択できます。':'現在利用できる演習モードはありません。教員の設定を確認してください。';
   return allowed.includes(state.mode);
 }
-function updatePool(){applyTimePolicy();const modeAllowed=updateModeControls();renderAssignmentScope();$('playBlockedBanner').hidden=!state.playBlocked;$('missionPanel').hidden=!!state.playBlocked;const n=pool().length;$('poolCount').textContent=n+'問から出題';$('start').disabled=!!state.playBlocked||!modeAllowed||!n||preparing;$('countLabel').hidden=Core.repeat(state.mode)||assignedScope();$('secondsLabel').hidden=!Core.timed(state.mode);$('dungeonInfo').hidden=state.mode!=='dungeon';$('endlessInfo').hidden=state.mode!=='endless';const s=state.settings;if(s)$('endlessInfo').textContent=s.decreaseEvery+'問正解ごとに '+s.decreaseBy+'秒短縮（最短 '+Math.min(Number($('seconds').value)||s.seconds,s.minimum)+'秒）';}
+function missionUnavailable(){return !!(state.playBlocked||state.missionBlocked);}
+function resultUnavailable(g){return !!(state.playBlocked||(!g?.homework&&state.missionBlocked));}
+function updatePool(){applyTimePolicy();const modeAllowed=updateModeControls();renderAssignmentScope();$('playBlockedBanner').hidden=!state.playBlocked;$('missionPanel').hidden=missionUnavailable();$('missionBlockedBanner').hidden=!state.missionBlocked||!!state.playBlocked;const n=pool().length;$('poolCount').textContent=n+'問から出題';$('start').disabled=missionUnavailable()||!modeAllowed||!n||preparing;$('countLabel').hidden=Core.repeat(state.mode)||assignedScope();$('secondsLabel').hidden=!Core.timed(state.mode);$('dungeonInfo').hidden=state.mode!=='dungeon';$('endlessInfo').hidden=state.mode!=='endless';const s=state.settings;if(s)$('endlessInfo').textContent=s.decreaseEvery+'問正解ごとに '+s.decreaseBy+'秒短縮（最短 '+Math.min(Number($('seconds').value)||s.seconds,s.minimum)+'秒）';}
 function setMode(mode){if(!Core.modeAllowed(mode,state.settings,state.user?.teacher))return false;state.mode=mode;$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));updatePool();return true;}
 async function boot(){
   try{const data=await call('getBootstrap');Object.assign(state,data);state.scope=data.assignment?'assigned':'free';state.review=new Set(readLocal('review',[]));state.queue=readLocal('pending',[]);state.queue.forEach(b=>b.ready=true);state.profile=Core.mergeProfile(Core.emptyProfile(),readLocal('achievements',{}));renderTitles();$('syncTitles').hidden=state.user.teacher;$('identity').textContent=data.user.teacher?'教員アカウント（試遊モード）':'学校アカウントで接続済み';$('seconds').value=data.settings.seconds;$('count').value=data.settings.count;updateUnits();show('home');persist();void flush();}
@@ -453,6 +456,10 @@ function markPlayBlocked(){
   state.playBlocked=true;state.questions=[];state.assignment=null;state.scope='free';updateUnits();
   $('again').disabled=true;$('reviewNow').disabled=true;
 }
+function markMissionBlocked(){
+  state.missionBlocked=true;state.questions=[];state.assignment=null;state.scope='free';updateUnits();
+  $('again').disabled=true;$('reviewNow').disabled=true;
+}
 function startPlayWatch(g){
   stopPlayWatch();if(state.preview||state.user.teacher)return;
   const active=()=>state.screen==='game'&&state.game===g&&g.phase!=='finished';
@@ -462,6 +469,7 @@ function startPlayWatch(g){
     try{
       const access=await call('getPlayAccess');if(!active())return;
       if(access.blocked){markPlayBlocked();g.endReason='blocked';finish();return;}
+      if(access.missionBlocked&&!g.homework){markMissionBlocked();g.endReason='blocked';finish();return;}
     }catch(e){console.warn('利用制限の確認に失敗しました。次回再確認します。',e.message);}
     schedule();
   }
@@ -469,7 +477,7 @@ function startPlayWatch(g){
 }
 async function start(){
   if(preparing||hwStartBusy)return;
-  if(state.playBlocked){show('home');updateUnits();return;}
+  if(missionUnavailable()){show('home');updateUnits();return;}
   const list=pool(),count=assignedScope()?list.length:Number($('count').value);
   let base=0;
   if(!list.length||(!Core.repeat(state.mode)&&(!Number.isInteger(count)||count<1||count>100))){error('制限時間・問題数・出題条件を確認してください。');return;}
@@ -481,11 +489,12 @@ async function start(){
     if(!state.user.teacher&&!state.preview){
       notice('プレイ権限を確認中…');const access=await call('getPlayAccess',true);
       if(access.blocked){markPlayBlocked();show('home');updateUnits();return;}
+      if(access.missionBlocked){markMissionBlocked();show('home');updateUnits();return;}
       if(!access.settings)throw Error('最新の演習設定を取得できませんでした。再読み込みしてください。');
       state.settings=access.settings;
       if(typeof access.assignmentKey==='string'&&access.assignmentKey!==(state.assignment?.assignmentKey||'')){
         const latest=await call('getBootstrap');
-        state.playBlocked=!!latest.playBlocked;state.questions=latest.questions;state.settings=latest.settings;state.assignment=latest.assignment||null;state.scope=state.assignment?'assigned':'free';
+        state.playBlocked=!!latest.playBlocked;state.missionBlocked=!!latest.missionBlocked;state.questions=latest.questions;state.settings=latest.settings;state.assignment=latest.assignment||null;state.scope=state.assignment?'assigned':'free';
         show('home');updateUnits();error(state.playBlocked?'教員によりプレイが制限されています。':'授業指定が更新されました。内容を確認して開始してください。');return;
       }
     }
@@ -499,7 +508,7 @@ async function start(){
       notice('問題画像を読み込み中…');await fetchImages(Core.repeat(mode)?list:deck.slice(0,total));
     }
     if(state.screen!==screen||state.mode!==mode||assignmentId!==(assignedScope()?state.assignment.id:''))return;
-  }catch(e){error(e);return;}finally{preparing=false;$('again').disabled=!!state.playBlocked||!Core.modeAllowed(state.game?.mode||state.mode,state.settings,state.user.teacher);updatePool();notice('');}
+  }catch(e){error(e);return;}finally{preparing=false;$('again').disabled=resultUnavailable(state.game)||!Core.modeAllowed(state.game?.mode||state.mode,state.settings,state.user.teacher);updatePool();notice('');}
   state.game={sessionId:uid(),sessionStartedAt:Date.now(),assignmentId,assignmentTitle:assignmentId?state.assignment?.title||'':'',mode,base,pool:list,deck,ordered,total,answered:0,correct:0,first:0,combo:0,best:0,score:0,bosses:0,bossHp:Core.BOSSES[0].hp,endReason:'',missed:new Map(),phase:'active',frame:0,timerId:0,question:null};
   show('game');nextQuestion();startPlayWatch(state.game);
 }
@@ -1091,7 +1100,7 @@ function finish(){
   if(g.homework&&g.endReason==='homeworkClosed')$('resultTitle').textContent='課題の受付が終了しました';
   $('resultText').textContent=g.homework?(state.preview||state.user.teacher?'試遊の到達率はホームの「課題」で確認できます。このタブだけの表示で、生徒の成績には保存されません。':'この画面は今回の演習結果です。期間全体の到達率はホームの「課題」で確認できます。'):g.endReason==='blocked'?'教員によりプレイが制限されました。解答済みの記録は自動送信されます。':(state.preview||state.user.teacher)?'試遊は学習記録に保存されません。':'学習記録は自動送信されます。';
   $('misses').replaceChildren();for(const q of g.missed.values()){const div=document.createElement('div');div.className='review-item';const b=document.createElement('b');b.textContent=hwAnswerText(q);const p=document.createElement('p');p.textContent=q.zh?.question||q.question;const sm=document.createElement('small');sm.textContent=q.zh?.explanation||q.explanation;div.append(p,b);const correct=q.choices?.find(c=>c.correct),src=correct&&imageCache.get(choiceImageKey(q,correct));if(src){const img=document.createElement('img');img.className='review-choice-image';img.src=src;img.alt='正解の選択肢画像';div.append(img);}div.append(sm);$('misses').append(div);}if(!g.missed.size)$('misses').textContent='復習対象なし';
-  $('again').disabled=!!state.playBlocked||!Core.modeAllowed(g.mode,state.settings,state.user.teacher);$('reviewNow').disabled=!!state.playBlocked||!Core.modeAllowed('review',state.settings,state.user.teacher)||!g.missed.size;void flush();
+  $('again').disabled=resultUnavailable(state.game)||!Core.modeAllowed(g.mode,state.settings,state.user.teacher);$('reviewNow').disabled=resultUnavailable(state.game)||!Core.modeAllowed('review',state.settings,state.user.teacher)||!g.missed.size;void flush();
 }
 function table(host,headers,rows){
   const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');
@@ -1117,6 +1126,22 @@ function renderGlobalPlayControl(blocked){
     host.append(status,btn,help);
   }
 }
+function renderMissionPlayControl(blocked){
+  const host=$('missionPlayClass');host.replaceChildren();
+  const status=document.createElement('strong');status.className=blocked?'play-status-blocked':'play-status-ok';status.textContent='SELECT MISSION：'+(blocked?'停止中':'利用可');
+  const btn=action(blocked?'SELECT MISSION を再開':'SELECT MISSION を停止',async()=>{
+    if(pendingRestrictions.has('mission'))return;
+    pendingRestrictions.add('mission');btn.disabled=true;error('');
+    try{
+      await call('setMissionPlayRestriction',!blocked);
+      if(state.admin)state.admin.missionBlocked=!blocked;
+      renderMissionPlayControl(!blocked);renderClassroom();
+      notice(blocked?'SELECT MISSION を再開しました。':'SELECT MISSION を停止しました。「課題を解く」は引き続き使えます。');
+    }catch(e){error(e);}finally{pendingRestrictions.delete('mission');btn.disabled=false;}
+  });
+  const help=document.createElement('small');help.textContent='授業指定・自由演習をまとめて制限します。期間付き課題とモード別の設定は変わりません。';
+  host.append(status,btn,help);
+}
 function restrictionControl(s){
   const cell=document.createElement('div');cell.className='row';
   const status=document.createElement('strong');status.className=s.playBlocked?'play-status-blocked':'play-status-ok';status.textContent=s.playBlocked?'個別禁止中':'個別制限なし';
@@ -1133,12 +1158,12 @@ function restrictionControl(s){
   cell.append(status,btn);return cell;
 }
 let adminLoading=false;
-async function adminRefresh(){if(state.preview||adminLoading)return;adminLoading=true;$('openPreview').disabled=true;try{const data=await call('getTeacherData');state.admin=data;state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment||null;if(!state.assignment)state.scope='free';else if(!state.scope)state.scope='assigned';renderBank();renderRoster();renderGlobalPlayControl(!!data.allPlayBlocked);renderAssignmentEditor();setFormValues($('settingsForm'),data.settings);updateTimePolicyEditor();renderModePolicyEditor();applyTimePolicy();renderClassroom();renderLogStudents();await dashboard();notice('管理データを更新しました。');}catch(e){error(e);}finally{adminLoading=false;$('openPreview').disabled=false;}}
+async function adminRefresh(){if(state.preview||adminLoading)return;adminLoading=true;$('openPreview').disabled=true;try{const data=await call('getTeacherData');state.admin=data;state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment||null;if(!state.assignment)state.scope='free';else if(!state.scope)state.scope='assigned';renderBank();renderRoster();renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderAssignmentEditor();setFormValues($('settingsForm'),data.settings);updateTimePolicyEditor();renderModePolicyEditor();applyTimePolicy();renderClassroom();renderLogStudents();await dashboard();notice('管理データを更新しました。');}catch(e){error(e);}finally{adminLoading=false;$('openPreview').disabled=false;}}
 let dashSeq=0;
 async function dashboard(){
   if(state.preview)return;const seq=++dashSeq;$('loadDash').disabled=true;
   try{const data=await call('getDashboard',{days:Number($('days').value),className:$('classFilter').value,unit:$('unitFilter').value,assignmentId:$('assignmentFilter').value});if(seq!==dashSeq||state.preview)return;
-    if(state.admin)state.admin.allPlayBlocked=!!data.allPlayBlocked;renderGlobalPlayControl(!!data.allPlayBlocked);renderClassroom();
+    if(state.admin){state.admin.allPlayBlocked=!!data.allPlayBlocked;state.admin.missionBlocked=!!data.missionBlocked;}renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderClassroom();
     options($('classFilter'),data.classes,'全学級');options($('unitFilter'),data.availableUnits,'全単元');const filter=$('assignmentFilter'),previous=filter.value;filter.replaceChildren(new Option('すべて',''),new Option('自由演習','__free__'));for(const a of data.assignments||[])filter.add(new Option(a.title,a.id));if(Array.from(filter.options).some(o=>o.value===previous))filter.value=previous;
     state.dashboardStudents=data.students;renderLogStudents();const sum=data.students.reduce((a,s)=>({n:a.n+s.attempted,first:a.first+s.first,active:a.active+(s.attempted>0?1:0),today:a.today+s.today}),{n:0,first:0,active:0,today:0});
     $('dashStats').replaceChildren(metric('演習した生徒',sum.active+' / '+data.students.length),metric('解答数',sum.n),metric('初回正答率',rate(sum.first,sum.n)),metric('本日の解答数',sum.today));
@@ -1322,14 +1347,15 @@ $('publishSelected').onclick=async()=>{
 $('pauseAssignment').onclick=async()=>{try{await call('pauseAssignment');await adminRefresh();notice('授業指定を停止しました。');}catch(e){error(e);}};
 $$('[data-scope]').forEach(b=>b.onclick=()=>{if(state.assignment?.required&&!state.user.teacher&&b.dataset.scope==='free')return;state.scope=b.dataset.scope;updateUnits();});
 async function refreshPlayAccess(){
-  const buttons=[$('refreshAssignment'),$('refreshPlayAccess')];buttons.forEach(b=>b.disabled=true);error('');
+  const buttons=[$('refreshAssignment'),$('refreshPlayAccess'),$('refreshMissionAccess')];buttons.forEach(b=>b.disabled=true);error('');
   try{
-    const data=state.preview?await call('getStudentPreview',state.preview.email):await call('getBootstrap');state.playBlocked=!!data.playBlocked;state.assignment=data.assignment||null;state.questions=data.questions;state.settings=data.settings;state.scope=state.assignment?'assigned':'free';applyTimePolicy();updateUnits();
-    $('again').disabled=!!state.playBlocked||!Core.modeAllowed(state.game?.mode||state.mode,state.settings,state.user.teacher);$('reviewNow').disabled=!!state.playBlocked||!Core.modeAllowed('review',state.settings,state.user.teacher)||!state.game?.missed.size;
-    notice(state.playBlocked?'現在もプレイ禁止中です。':'授業指定・利用制限を更新しました。');
+    const data=state.preview?await call('getStudentPreview',state.preview.email):await call('getBootstrap');state.playBlocked=!!data.playBlocked;state.missionBlocked=!!data.missionBlocked;state.assignment=data.assignment||null;state.questions=data.questions;state.settings=data.settings;state.scope=state.assignment?'assigned':'free';applyTimePolicy();updateUnits();
+    $('again').disabled=resultUnavailable(state.game)||!Core.modeAllowed(state.game?.mode||state.mode,state.settings,state.user.teacher);$('reviewNow').disabled=resultUnavailable(state.game)||!Core.modeAllowed('review',state.settings,state.user.teacher)||!state.game?.missed.size;
+    if(state.screen==='home')void hwStudent();
+    notice(state.playBlocked?'現在もプレイ禁止中です。':state.missionBlocked?'現在も SELECT MISSION は停止中です。':'授業指定・利用制限を更新しました。');
   }catch(e){error(e);}finally{buttons.forEach(b=>b.disabled=false);}
 }
-$('refreshAssignment').onclick=refreshPlayAccess;$('refreshPlayAccess').onclick=refreshPlayAccess;
+$('refreshAssignment').onclick=refreshPlayAccess;$('refreshPlayAccess').onclick=refreshPlayAccess;$('refreshMissionAccess').onclick=refreshPlayAccess;
 function formData(f){return Object.fromEntries(new FormData(f).entries());}
 function bindForm(id,fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button[type=submit],button.primary');b.disabled=true;error('');try{await fn(formData(e.currentTarget));}catch(err){error(err);}finally{b.disabled=false;if(id==='assignmentForm')updateAssignmentCount();}});}
 bindForm('questionForm',async values=>{if(imageBusy||choiceLoading||choicePending.size)throw Error('画像の処理が完了するまでお待ちください。');if(choiceLoadFailed)throw Error('選択肢画像を取得できませんでした。編集し直してください。');values.choices=$('questionType').value==='choice'?Array.from({length:Number($('choiceCount').value)},(_,i)=>({text:$('choiceText'+i).value,imageData:choiceDrafts[i],correct:i===Number($('correctChoice').value)})):[];if(imageDraft!==undefined)values.imageData=imageDraft;if(state.edit)Object.assign(values,{id:state.edit.id,revision:state.edit.revision});await call('saveQuestion',values);editQuestion(null);await adminRefresh();notice('問題を保存しました。');});
@@ -1352,7 +1378,7 @@ $('bgmToggle').onclick=()=>{$('bgm').checked=!$('bgm').checked;updateBgmButton()
 $('answerMotion').onchange=()=>{if(!$('answerMotion').checked)clearAnswerFx();};
 $('start').onclick=start;$('submit').onclick=submit;$('skip').onclick=()=>settle(performance.now()>=state.game.deadline?'timeout':'skip');$('quit').onclick=()=>{if(confirm('演習を終了しますか？ 解答済みの記録は保存します。'))finish();};$('again').onclick=()=>{const h=state.game?.homework;return h?hwBegin(h.id,h.periodId,h.mode,h.missingOnly,h.language):start();};
 function home(){show('home');updateUnits();void flush();}
-$('homeBtn').onclick=home;$('resultHome').onclick=home;$('reviewNow').onclick=()=>{const h=state.game?.homework;if(h)return hwBegin(h.id,h.periodId,'review',true,h.language);if(!Core.modeAllowed('review',state.settings,state.user.teacher))return;const g=state.game;state.review=new Set([...state.review,...g.missed.keys()]);writeLocal('review',Array.from(state.review));$('grade').value='';$('difficulty').value='';updateUnits();$('unit').value='';setMode('review');home();};
+$('homeBtn').onclick=home;$('resultHome').onclick=home;$('reviewNow').onclick=()=>{const h=state.game?.homework;if(h)return hwBegin(h.id,h.periodId,'review',true,h.language);if(missionUnavailable()||!Core.modeAllowed('review',state.settings,state.user.teacher))return;const g=state.game;state.review=new Set([...state.review,...g.missed.keys()]);writeLocal('review',Array.from(state.review));$('grade').value='';$('difficulty').value='';updateUnits();$('unit').value='';setMode('review');home();};
 $('adminBtn').onclick=()=>{show('admin');void adminRefresh();};$('refreshAdmin').onclick=adminRefresh;$('loadDash').onclick=dashboard;$('bankSearch').oninput=renderBank;$('newQuestion').onclick=()=>editQuestion(null);$('retrySave').onclick=flush;$('syncRetry').onclick=flush;$('reloadBtn').onclick=()=>location.reload();
 window.addEventListener('online',flush);window.addEventListener('beforeunload',e=>{if(!state.preview&&(state.queue.length||hwQueue.length||state.game?.phase==='active'||state.game?.phase==='feedback')){e.preventDefault();e.returnValue='';}});
 if(matchMedia('(prefers-reduced-motion: reduce)').matches)$('motion').checked=false;
@@ -1430,7 +1456,7 @@ function modesSummary(s){return Core.MODES.filter(m=>Core.modeAllowed(m,s)).map(
 function presetMatchesCurrent(p,a,s){return p.assignmentId===(a?.id||'')&&(!p.assignmentId||p.required===!!a?.required)&&Object.keys(s).every(k=>p.settings[k]===s[k]);}
 function renderClassroom(){
   const s=state.settings,a=state.assignment,admin=state.admin;if(!s||!admin)return;
-  $('classSummary').replaceChildren(metric('全生徒のプレイ',admin.allPlayBlocked?'禁止中':'一括制限なし'),metric('公開中のセット',a?.title||'なし（自由演習）'),metric('出題範囲',a?(a.questionIds.length+'問 / '+(a.required?'指定のみ':'自由も可')):'全問題'),metric('開始制限時間',timeSummary(s)),metric('許可モード',modesSummary(s)),metric('禁止モード',Core.MODES.filter(m=>!Core.modeAllowed(m,s)).map(m=>modeNames[m]).join('・')||'なし'));
+  $('classSummary').replaceChildren(metric('全生徒のプレイ',admin.allPlayBlocked?'禁止中':'一括制限なし'),metric('SELECT MISSION',admin.missionBlocked?'停止中':'利用可'),metric('公開中のセット',a?.title||'なし（自由演習）'),metric('出題範囲',a?(a.questionIds.length+'問 / '+(a.required?'指定のみ':'自由も可')):'全問題'),metric('開始制限時間',timeSummary(s)),metric('許可モード',modesSummary(s)),metric('禁止モード',Core.MODES.filter(m=>!Core.modeAllowed(m,s)).map(m=>modeNames[m]).join('・')||'なし'));
   const publish=async(id,required)=>{if(!confirm('このセットを公開しますか？'))return;try{await call('publishAssignment',id,required);await adminRefresh();}catch(e){error(e);}};
   table('classSetTable',['セット名','問題数','公開状態','操作'],(admin.assignments||[]).map(a=>{
     const controls=document.createElement('div');controls.className='row';controls.append(action('編集',()=>{if(assignmentDirty&&!confirm('未保存の変更を破棄しますか？'))return;editAssignment(a.id);openClassTab('assignments');}));
@@ -1463,7 +1489,7 @@ $('beginPreview').onclick=async()=>{
   try{
     const data=await call('getStudentPreview',email);
     const snapshot={...state},dom={identity:$('identity').textContent,sync:$('sync').textContent,seconds:$('seconds').value,count:$('count').value,grade:$('grade').value,unit:$('unit').value,difficulty:$('difficulty').value,order:$('order').value,sound:$('sound').checked,bgm:$('bgm').checked,motion:$('motion').checked,answerMotion:$('answerMotion').checked};
-    state.preview={snapshot,dom,email};state.user={email:'preview',teacher:false};state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment;state.scope=data.assignment?'assigned':'free';state.playBlocked=data.playBlocked;state.queue=[];state.sending=false;state.review=new Set();state.profile=Core.emptyProfile();state.game=null;state.mode='normal';
+    state.preview={snapshot,dom,email};state.user={email:'preview',teacher:false};state.questions=data.questions;state.settings=data.settings;state.assignment=data.assignment;state.scope=data.assignment?'assigned':'free';state.playBlocked=data.playBlocked;state.missionBlocked=!!data.missionBlocked;state.queue=[];state.sending=false;state.review=new Set();state.profile=Core.emptyProfile();state.game=null;state.mode='normal';
     $('previewDialog').close();$('previewLabel').textContent='生徒画面プレビュー：'+data.previewName+'（記録なし）';$('previewBanner').hidden=false;$('previewExit').hidden=false;$('previewSize').value='desktop';document.body.dataset.preview='desktop';$('identity').textContent='生徒表示の確認中';$('sync').textContent='プレビュー・記録なし';$('syncTitles').hidden=true;$('seconds').value=data.settings.seconds;$('count').value=data.settings.count;renderTitles();show('home');$('grade').value='2';$('difficulty').value='';updateUnits();$('unit').value='';updatePool();
   }catch(e){error(e);$('previewDialog').close();}finally{b.disabled=false;$('cancelPreview').disabled=false;}
 };
