@@ -20,6 +20,20 @@ const hwDate=t=>new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'num
 const hwInputDate=t=>new Date(t+9*3600000).toISOString().slice(0,16);
 function hwText(tag,value,cls){const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;}
 function hwButton(text,fn){const b=action(text,fn);b.type='button';return b;}
+function hwChoiceText(q,c){return q.zh?.choices?.[(q.choices||[]).findIndex(x=>x.id===c.id)]||c.text;}
+function hwAnswerText(q){
+ const zh=q.zh?.answer;
+ return zh?(q.choices?.length||zh===q.answer?zh:zh+'（日本語：'+q.answer+'）'):q.answer;
+}
+function hwPlayLabels(g){
+ const zh=g.homework?.language==='zh-CN';
+ $('prompt').lang=zh?'zh-CN':'ja';$('choices').lang=zh?'zh-CN':'ja';$('feedback').lang=zh?'zh-CN':'ja';
+ $('submit').textContent=zh?'提交 ↵':'解答 ↵';$('quit').textContent=zh?'结束练习':'途中終了';
+ $('answer').placeholder=zh?'请输入日语答案':'解答を入力';
+ if(!zh)return;
+ $('skip').textContent=g.mode==='practice'?'查看答案':'跳过';
+ $('feedback').textContent=g.question.choices?.length?'请选择正确的选项。':'请用日语输入答案。';
+}
 function hwSummary(p,total){
  return (p.visited===0?'未着手':p.complete?'全問に取り組み済み':'取り組み '+p.visited+'／'+total+'問')+' ｜ '+p.correct+'／'+total+'問 正解（'+p.percent+'％）'+(p.goal?' ｜ 目標達成':'');
 }
@@ -89,13 +103,26 @@ async function hwStudent(){
        }
        if(status==='解答受付中'&&!data.blocked){
          const row=document.createElement('div');row.className='row';
+         const lang=document.createElement('select');
+         lang.setAttribute('aria-label','表示言語／显示语言');
+         lang.add(new Option('日本語','ja'));lang.add(new Option('简体中文','zh-CN'));
+         lang.value=localStorageLanguage();
          const mode=document.createElement('select');mode.setAttribute('aria-label',period.label+'のモード');
          const modes=Core.MODES.filter(m=>Core.modeAllowed(m,state.settings,state.user.teacher));
          modes.forEach(m=>mode.add(new Option(modeNames[m],m)));
          if(modes.includes(state.mode))mode.value=state.mode;
          if(modes.length){
-           row.append(mode,hwButton('課題を解く',()=>hwBegin(task.id,period.id,mode.value,false)));
-           if(p.correct<task.total)row.append(hwButton('まだ正解していない問題だけ',()=>hwBegin(task.id,period.id,mode.value,true)));
+           const begin=hwButton('課題を解く',()=>hwBegin(task.id,period.id,mode.value,false,task.hasChinese?lang.value:'ja'));
+           const retry=p.correct<task.total?hwButton('まだ正解していない問題だけ',()=>hwBegin(task.id,period.id,mode.value,true,task.hasChinese?lang.value:'ja')):null;
+           const nameZh={normal:'普通练习',endless:'无尽模式',review:'复习',practice:'不限时练习',dungeon:'挑战模式'};
+           const setLanguage=()=>{
+             const zh=task.hasChinese&&lang.value==='zh-CN';
+             for(const o of mode.options)o.textContent=zh?nameZh[o.value]||modeNames[o.value]:modeNames[o.value];
+             begin.textContent=zh?'开始作答':'課題を解く';
+             if(retry)retry.textContent=zh?'只做尚未答对的题目':'まだ正解していない問題だけ';
+           };
+           if(task.hasChinese){lang.onchange=()=>{try{localStorage.setItem('sience-rush-homework-language',lang.value);}catch(_){}setLanguage();};row.append(lang);}
+           setLanguage();row.append(mode,begin);if(retry)row.append(retry);
          }else row.append(hwText('small','教員の設定で利用できるモードがありません。'));
          box.append(row);
        }
@@ -107,13 +134,14 @@ async function hwStudent(){
    if(seq===hwLoad&&state.screen==='home'){$('hwStudentPanel').hidden=false;$('hwStudentStatus').textContent='課題を読み込めませんでした。再確認してください。';$('hwList').replaceChildren();}
  }
 }
-async function hwBegin(id,periodId,mode,missingOnly){
+function localStorageLanguage(){try{return localStorage.getItem('sience-rush-homework-language')==='zh-CN'?'zh-CN':'ja';}catch(_){return 'ja';}}
+async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
  if(hwStartBusy||preparing||!['home','result'].includes(state.screen))return;
  hwStartBusy=true;
  const screen=state.screen,user=state.user,preview=state.preview,demo=!!(user.teacher||preview),begin=performance.now();
  try{
    notice('課題を読み込み中…');
-   const data=await call('homeworkStart',id,periodId,mode,!demo&&missingOnly,preview?.email||'');
+   const data=await call('homeworkStart',id,periodId,mode,!demo&&missingOnly,preview?.email||'',language);
    if(state.screen!==screen||state.user!==user)return;
    // Use server time and a monotonic clock locally. The server independently checks receipt time.
    const closes=begin+Math.max(0,data.end-data.serverNow);
@@ -129,7 +157,7 @@ async function hwBegin(id,periodId,mode,missingOnly){
    if(Core.timed(mode)&&(!Number.isInteger(base)||base<5||base>120))throw Error('演習ホームで制限時間を確認してください。');
    const demoIndex=demo?new Map(data.questions.map((q,i)=>[String(q.id)+':'+q.revision,i])):null;
    state.game={sessionId:uid(),sessionStartedAt:Date.now(),assignmentId:'',assignmentTitle:'',mode,base,pool:list,deck:Core.deck(list,ordered),ordered,total:list.length,answered:0,correct:0,first:0,combo:0,best:0,score:0,bosses:0,bossHp:Core.BOSSES[0].hp,endReason:'',missed:new Map(),phase:'active',frame:0,timerId:0,question:null,
-     homework:{id,periodId,title:data.title,closes,mode,missingOnly,demoIndex}};
+     homework:{id,periodId,title:data.title,closes,mode,missingOnly,demoIndex,language:data.language}};
    const game=state.game;
    show('game');nextQuestion();startPlayWatch(game);
    const close=()=>{
@@ -159,6 +187,79 @@ function hwPeriodEditor(seed={},published=false,now=Date.now()){
  if(!published)box.append(hwButton('この期間を外す',()=>{if($('hwPeriods').children.length>1)box.remove();}));
  $('hwPeriods').append(box);
 }
+let hwZhEdit=null,hwZhSeq=0,hwZhBusy=false,hwZhDirty=false;
+function hwZhReset(){
+ hwZhEdit=null;hwZhSeq++;hwZhBusy=false;hwZhDirty=false;
+ $('hwZhPanel').hidden=hwEditingPublished||!hwDraft;
+ $('hwZhOpen').disabled=false;$('hwZhGenerate').hidden=true;$('hwZhSave').hidden=true;
+ $('hwZhItems').hidden=false;$('hwZhItems').replaceChildren();$('hwZhStatus').textContent='';
+}
+function hwZhRender(){
+ const host=$('hwZhItems');host.replaceChildren();
+ if(!hwZhEdit)return;
+ const field=(row,label,jp,initial,apply,max)=>{
+   if(!jp)return;
+   const tag=hwText('label',label+'（日本語：'+jp+'）');
+   const input=document.createElement('textarea');input.rows=2;input.lang='zh-CN';input.maxLength=max;input.value=initial||'';input.placeholder='簡体字の訳文';
+   input.oninput=()=>{apply(input.value);hwZhDirty=true;};tag.append(input);row.append(tag);
+ };
+ hwZhEdit.items.forEach((q,i)=>{
+   const z=hwZhEdit.overlays[i]??={question:'',answer:'',explanation:'',choices:q.choices.map(()=> '')};
+   const row=document.createElement('details');row.className='hw-card';
+   row.append(hwText('summary',(i+1)+'．'+q.question.slice(0,65)+(z.question?' ✓':'')));
+   field(row,'問題文',q.question,z.question,v=>z.question=v,1800);
+   q.choices.forEach((c,j)=>field(row,'選択肢 '+(j+1),c,z.choices[j],v=>z.choices[j]=v,650));
+   if(!q.choices.length)field(row,'正解の表示（採点には使いません）',q.answer,z.answer,v=>z.answer=v,360);
+   field(row,'解説',q.explanation,z.explanation,v=>z.explanation=v,1800);
+   host.append(row);
+ });
+ $('hwZhGenerate').hidden=false;$('hwZhSave').hidden=false;
+}
+$('hwZhOpen').onclick=async()=>{
+ if(hwZhBusy||!hwDraft||hwEditingPublished)return;
+ if(hwZhDirty&&!confirm('未保存の訳文を破棄して開き直しますか？'))return;
+ const seq=++hwZhSeq;hwZhBusy=true;$('hwZhOpen').disabled=true;
+ try{
+   const data=await call('homeworkTranslationEditor',hwDraft);
+   if(seq!==hwZhSeq)return;
+   hwZhEdit=data;hwZhDirty=false;hwZhRender();
+   $('hwZhStatus').textContent=data.state==='stale'?'問題が変更されています。再翻訳して保存してください。':data.state==='saved'?'保存済みの訳文です。':'自動翻訳ボタンで訳文を生成できます。';
+ }catch(e){if(seq===hwZhSeq)$('hwZhStatus').textContent=e.message;}
+ finally{if(seq===hwZhSeq){hwZhBusy=false;$('hwZhOpen').disabled=false;}}
+};
+$('hwZhGenerate').onclick=async()=>{
+ if(hwZhBusy||!hwZhEdit)return;
+ const id=hwDraft,seq=hwZhSeq,d=hwZhEdit;
+ const completed=z=>!!z?.question;
+ const redo=d.overlays.length===d.items.length&&d.overlays.every(completed);
+ if(redo&&!confirm('表示中の訳文を自動翻訳で置き換えますか？ 保存済みの訳文は、再保存するまで変わりません。'))return;
+ hwZhBusy=true;$('hwZhItems').hidden=true;
+ try{
+   for(let offset=0;offset<d.items.length;offset+=4){
+     if(!redo&&d.overlays.slice(offset,offset+4).filter(completed).length===Math.min(4,d.items.length-offset))continue;
+     $('hwZhStatus').textContent='自動翻訳中… '+offset+'／'+d.items.length+'問';
+     const batch=await call('homeworkGenerateTranslations',id,d.stamp,offset);
+     if(seq!==hwZhSeq)return;
+     batch.forEach((z,i)=>{if(redo||!completed(d.overlays[offset+i]))d.overlays[offset+i]=z;});hwZhDirty=true;
+   }
+   $('hwZhStatus').textContent='翻訳できました。理科の用語、否定表現、選択肢を確認し、「確認した訳文を保存」を押してください。';
+ }catch(e){if(seq===hwZhSeq)$('hwZhStatus').textContent='翻訳を途中で停止しました。確認できる箇所は残しています。再試行できます。 '+e.message;}
+ finally{if(seq===hwZhSeq){hwZhBusy=false;$('hwZhItems').hidden=false;hwZhRender();}}
+};
+$('hwZhSave').onclick=async()=>{
+ if(hwZhBusy||!hwZhEdit)return;
+ const seq=hwZhSeq;hwZhBusy=true;$('hwZhItems').hidden=true;
+ try{
+   await call('homeworkSaveTranslations',hwDraft,hwZhEdit.stamp,hwZhEdit.overlays);
+   if(seq!==hwZhSeq)return;
+   hwZhDirty=false;$('hwZhStatus').textContent='訳文を保存しました。課題を公開すると生徒が「简体中文」を選べます。';
+ }catch(e){if(seq===hwZhSeq)$('hwZhStatus').textContent=e.message;}
+ finally{if(seq===hwZhSeq){hwZhBusy=false;$('hwZhItems').hidden=false;}}
+};
+$('hwSource').addEventListener('change',()=>{
+ if(hwZhBusy){$('hwZhStatus').textContent='処理が終わってから問題セットを保存し直してください。';return;}
+ hwZhReset();$('hwZhPanel').hidden=true;
+});
 function hwEdit(a,sourceId){
  hwDraft=a?.id||'';hwEditingPublished=!!a?.publishedAt;
  const now=hwCatalog?.serverNow||Date.now(),started=hwEditingPublished&&a.periods.some(p=>p.start<=now);
@@ -173,6 +274,7 @@ function hwEdit(a,sourceId){
  for(const o of $('hwClasses').options)o.selected=!!a?.classes.includes(o.value);
  $('hwPeriods').replaceChildren();
  (a?.periods?.length?a.periods:[{}]).forEach(p=>hwPeriodEditor(p,hwEditingPublished,now));
+ $('hwZhItems').hidden=false;hwZhReset();
 }
 async function hwTeacher(requestedSource){
  const seq=++hwAdminLoad;
@@ -241,6 +343,8 @@ $('hwFromSet').onclick=()=>{
 };
 $('hwForm').addEventListener('submit',async e=>{
  e.preventDefault();const publish=e.submitter?.value==='publish';
+ if(hwZhBusy){error('翻訳の処理が終わってから保存してください。');return;}
+ if(hwZhDirty){error('続ける前に「確認した訳文を保存」を押してください。');return;}
  if(publish&&!confirm('公開時点の問題を固定します。公開後は期間・対象クラス・問題を変更できません。公開しますか？'))return;
  const buttons=Array.from(e.currentTarget.querySelectorAll('button[type=submit]'));buttons.forEach(b=>b.disabled=true);
  try{
@@ -251,6 +355,7 @@ $('hwForm').addEventListener('submit',async e=>{
      await call('homeworkEditPublished',input);await hwTeacher();notice('課題の設定を更新しました。問題と記録は変更していません。');return;
    }
    const id=await call('homeworkSaveDraft',input);hwDraft=id;
+   if(!hwZhEdit)hwZhReset();
    if(publish){await call('homeworkPublish',id);hwEdit(null);}
    await hwTeacher();notice(publish?'課題を公開し、問題を固定しました。':'下書きを保存しました。');
  }catch(e){error(e);}finally{buttons.forEach(b=>b.disabled=false);}

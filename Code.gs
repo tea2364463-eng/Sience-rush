@@ -12,7 +12,8 @@ const HEADERS = {
   SessionLogs: ['key','email','sessionId','mode','startedAt','endedAt','receivedAt','assignmentId','assignmentTitle','base','reason'],
   LessonPresets: ['id','title','assignmentId','required','settingsJson'],
   Homework: ['id','title','sourceSetId','classesJson','periodsJson','target','questionRevisionsJson','publishedAt'],
-  HomeworkProgress: ['key','status','updatedAt']
+  HomeworkProgress: ['key','status','updatedAt'],
+  HomeworkTranslations: ['homeworkId','questionVersions',...Array.from({length:20},(_,i)=>'text'+(i+1))]
 };
 const DEFAULTS = {seconds:30, count:10, decreaseEvery:5, decreaseBy:2, minimum:8,timePolicy:'free',minStart:5,maxStart:120,allowedModes:'normal,endless,review,practice,dungeon'};
 function doGet() {
@@ -45,7 +46,7 @@ function setup_() {
     if(owner&&owner!==email)throw Error('初期設定は管理者本人のみ実行できます。');
     const oldId=p.getProperty('DB_ID'),targetId=db.getId();
     if(oldId===targetId){
-      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
+      Object.keys(HEADERS).filter(name=>!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress','HomeworkTranslations'].includes(name)).forEach(name=>readSetupSheet_(db,name,true));
       ensureImageSheet_(db);ensureAssignmentSheet_(db);ensureChoiceSheet_(db);ensurePlayRestrictionSheet_(db);ensureOptionalSheet_(db,'SessionLogs');ensureOptionalSheet_(db,'LessonPresets');
       console.log('設定済み。管理用スプレッドシート: '+db.getUrl());
       return;
@@ -53,11 +54,11 @@ function setup_() {
     const old=oldId?SpreadsheetApp.openById(oldId):null;
     const initial=old?null:{
       Questions:seedQuestions_().map((q,i)=>['Q'+String(i+1).padStart(3,'0'),1,...q,true]),
-      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[],SessionLogs:[],LessonPresets:[],Homework:[],HomeworkProgress:[]
+      Teachers:[[email]],Students:[],Results:[],Settings:Object.entries(DEFAULTS),QuestionImages:[],Assignments:[],QuestionChoices:[],PlayRestrictions:[],SessionLogs:[],LessonPresets:[],Homework:[],HomeworkProgress:[],HomeworkTranslations:[]
     };
     // Preflight every destination before writing. Never overwrite existing data.
     const plans=Object.keys(HEADERS).map(name=>{
-      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress'].includes(name)):[HEADERS[name],...initial[name]];
+      let source=old?readSetupSheet_(old,name,!['QuestionImages','Assignments','QuestionChoices','PlayRestrictions','SessionLogs','LessonPresets','Homework','HomeworkProgress','HomeworkTranslations'].includes(name)):[HEADERS[name],...initial[name]];
       if(!source.length)source=[HEADERS[name]];
       const existing=readSetupSheet_(db,name,false);
       if(existing.length>source.length||existing.some((row,i)=>!sameSetupRow_(row,source[i]))){

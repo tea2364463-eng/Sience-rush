@@ -77,6 +77,8 @@ function homeworkPublish(id){
     const live=new Map(questions_(db).filter(q=>q.active).map(q=>[q.id,q.revision]));
     if(!source?.questionIds.length||source.questionIds.some(id=>!live.has(id)))throw Error('元のセットを確認してください。非公開の問題が含まれています。');
     const refs=Array.from(new Set(source.questionIds)).map(id=>[id,live.get(id)]);
+    const translation=hwZhStored_(db,a.id);
+    if(translation&&translation.stamp!==hwZhStamp_(a.sourceId,refs))throw Error('問題の変更後は、先に中国語訳を作り直して保存してください。');
     ensureOptionalSheet_(db,'HomeworkProgress');
     db.getSheetByName('Homework').getRange(a.row,7,1,2).setValues([[JSON.stringify(refs),now]]);
     return homeworkPublic_({...a,refs,publishedAt:now});
@@ -171,7 +173,9 @@ function homeworkStudentList(previewEmail){
   if(taskIds.size)for(const r of optionalRows_(db,'HomeworkProgress')){
     const key=String(r[0]);if(key.endsWith(suffix)&&taskIds.has(key.split('|',1)[0]))values.set(key,r[1]);
   }
-  return {serverNow:now,blocked:playBlocked_(db,{email,teacher:user.teacher&&!previewEmail}),tasks:visible.map(a=>({...homeworkPublic_(a),periods:a.periods.map(p=>({...p,progress:homeworkSummary_(a,values.get(homeworkKey_(a,p,email)))}))}))};
+  const translationSheet=db.getSheetByName('HomeworkTranslations'),translationRows=(translationSheet?.getLastRow()||0)-1;
+  const translated=new Map(taskIds.size&&translationRows>0?translationSheet.getRange(2,1,translationRows,2).getValues():[]);
+  return {serverNow:now,blocked:playBlocked_(db,{email,teacher:user.teacher&&!previewEmail}),tasks:visible.map(a=>({...homeworkPublic_(a),hasChinese:translated.get(a.id)===hwZhStamp_(a.sourceId,a.refs),periods:a.periods.map(p=>({...p,progress:homeworkSummary_(a,values.get(homeworkKey_(a,p,email)))}))}))};
 }
 function homeworkMyDetails(id,periodId,previewEmail){
   const db=db_(),user=identity_(db,false),{a,email}=homeworkAccess_(db,user,id,previewEmail),p=homeworkPeriod_(a,periodId);
@@ -180,14 +184,16 @@ function homeworkMyDetails(id,periodId,previewEmail){
   return {questions:homeworkQuestions_(db,a.refs).map((q,i)=>({question:q.question,status:Number(progress.status[i])}))};
 }
 
-function homeworkStart(id,periodId,mode,missingOnly,previewEmail){
+function homeworkStart(id,periodId,mode,missingOnly,previewEmail,language){
   const db=db_(),user=identity_(db,false),{a,email}=homeworkAccess_(db,user,id,previewEmail),p=homeworkPeriod_(a,periodId);
   const now=Date.now(),settings=settings_(db);
   if(now<p.start||now>=p.end)throw Error('課題に解答できる期間ではありません。');
   if(!['normal','endless','review','practice','dungeon'].includes(mode)||(!user.teacher||previewEmail)&&!String(settings.allowedModes).split(',').includes(mode))throw Error('この演習モードは利用できません。');
   const summary=homeworkSummary_(a,homeworkMarksFor_(db,a,p,email));
-  const questions=homeworkDecorate_(db,homeworkQuestions_(db,a.refs)).filter((q,i)=>!missingOnly||summary.status[i]!=='2');
-  return {id:a.id,periodId:p.id,title:a.title+' / '+p.label,questions,settings,serverNow:Date.now(),end:p.end};
+  const zh=language==='zh-CN'?hwZhPublished_(db,a):null;
+  const questions=homeworkDecorate_(db,homeworkQuestions_(db,a.refs))
+    .map((q,i)=>zh?{...q,zh:zh[i]}:q).filter((q,i)=>!missingOnly||summary.status[i]!=='2');
+  return {id:a.id,periodId:p.id,title:a.title+' / '+p.label,questions,language:zh?'zh-CN':'ja',settings,serverNow:Date.now(),end:p.end};
 }
 function homeworkSolutions_(db,a){
   let cache=null;
@@ -243,4 +249,72 @@ function homeworkTeacherReport(id,className){
   const byKey=new Map(optionalRows_(db,'HomeworkProgress').filter(r=>String(r[0]).startsWith(a.id+'|')).map(r=>[String(r[0]),r[1]]));
   return {...homeworkPublic_(a),questions:homeworkQuestions_(db,a.refs).map(q=>q.question),
     students:students.map(({name,className,email})=>({name,className,periods:a.periods.map(p=>homeworkSummary_(a,byKey.get(homeworkKey_(a,p,email))))}))};
+}
+
+/** Reviewed text overlays are frozen with the course, independently of grading. */
+function hwZhDraft_(db,id){
+  const a=homeworkFind_(db,id);
+  if(a.archived||a.publishedAt)throw Error('中国語訳は公開前の下書きで整えてください。');
+  const set=assignments_(db).find(x=>x.id===a.sourceId);
+  const live=new Map(questions_(db).filter(q=>q.active).map(q=>[q.id,q]));
+  const questions=Array.from(new Set(set?.questionIds||[])).map(id=>live.get(id));
+  if(!questions.length||questions.length>100||questions.some(q=>!q))throw Error('元の問題セットに非公開または見つからない問題があります。');
+  return {a,questions,stamp:hwZhStamp_(a.sourceId,questions.map(q=>[q.id,q.revision]))};
+}
+function hwZhStamp_(source,refs){return JSON.stringify([source,refs]);}
+function hwZhStored_(db,id){
+  const rows=optionalRows_(db,'HomeworkTranslations'),i=rows.findIndex(r=>r[0]===id);
+  if(i<0)return null;
+  const r=rows[i],body=r.slice(2).filter(Boolean).map(s=>String(s).slice(1)).join('');
+  return {row:i+2,stamp:String(r[1]),data:JSON.parse(body)};
+}
+function homeworkTranslationEditor(id){
+  const db=db_();identity_(db,true);
+  const {a,questions,stamp}=hwZhDraft_(db,id),stored=hwZhStored_(db,a.id);
+  return {stamp,items:questions.map(q=>({question:q.question,answer:q.answer,explanation:q.explanation,choices:q.choices.map(c=>c.text)})),
+    state:!stored?'new':stored.stamp===stamp?'saved':'stale',overlays:stored?.stamp===stamp?stored.data:[]};
+}
+function homeworkGenerateTranslations(id,stamp,offset){
+  const db=db_();identity_(db,true);
+  const d=hwZhDraft_(db,id);
+  if(stamp!==d.stamp)throw Error('問題セットが変わりました。翻訳欄を開き直してください。');
+  if(!Number.isInteger(offset)||offset<0||offset>=d.questions.length)throw Error('翻訳対象が見つかりません。');
+  const translate=s=>s?LanguageApp.translate(s,'ja','zh-CN'):'';
+  // Only educator-authored question texts go to Google; never user/response objects.
+  return d.questions.slice(offset,offset+4).map(q=>{
+    const choices=q.choices.map(c=>translate(c.text));
+    const index=q.choices.findIndex(c=>c.correct);
+    return {question:translate(q.question),answer:index<0?translate(q.answer):choices[index]||'',explanation:translate(q.explanation),choices};
+  });
+}
+function homeworkSaveTranslations(id,stamp,items){
+  const db=db_();identity_(db,true);
+  return withLock_(()=>{
+    const d=hwZhDraft_(db,id);
+    if(stamp!==d.stamp)throw Error('問題セットが変わりました。翻訳欄を開き直してください。');
+    if(!Array.isArray(items)||items.length!==d.questions.length)throw Error('すべての訳文を確認してください。');
+    const data=items.map((x,i)=>{
+      const q=d.questions[i];
+      if(!x||!Array.isArray(x.choices)||x.choices.length!==q.choices.length)throw Error('選択肢と訳文の数が一致しません。');
+      const choices=x.choices.map((s,j)=>plain_(s,650,!!q.choices[j].text));
+      const at=q.choices.findIndex(c=>c.correct);
+      return {question:plain_(x.question,1800,true),answer:at<0?plain_(x.answer,360,true):choices[at]||'',explanation:plain_(x.explanation,1800,!!q.explanation),choices};
+    });
+    const json=JSON.stringify(data),chunks=[];let pos=0;
+    // Prefix every cell to keep it text and avoid spreadsheet formula interpretation.
+    while(pos<json.length){
+      let end=Math.min(pos+36000,json.length);
+      if(end<json.length&&/[\uD800-\uDBFF]/.test(json[end-1]))end--;
+      chunks.push('~'+json.slice(pos,end));pos=end;
+    }
+    if(chunks.length>20)throw Error('訳文が長すぎます。');
+    const old=hwZhStored_(db,d.a.id),sheet=ensureOptionalSheet_(db,'HomeworkTranslations');
+    const row=[d.a.id,d.stamp,...chunks,...Array(20-chunks.length).fill('')];
+    if(old)sheet.getRange(old.row,1,1,row.length).setValues([row]);else sheet.appendRow(row);
+    return true;
+  });
+}
+function hwZhPublished_(db,a){
+  const stored=hwZhStored_(db,a.id);
+  return stored?.stamp===hwZhStamp_(a.sourceId,a.refs)&&stored.data.length===a.refs.length?stored.data:null;
 }
