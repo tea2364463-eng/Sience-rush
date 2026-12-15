@@ -29,10 +29,12 @@ function hwPlayLabels(g){
  const zh=g.homework?.language==='zh-CN';
  $('prompt').lang=zh?'zh-CN':'ja';$('choices').lang=zh?'zh-CN':'ja';$('feedback').lang=zh?'zh-CN':'ja';
  $('submit').textContent=zh?'提交 ↵':'解答 ↵';$('quit').textContent=zh?'结束练习':'途中終了';
- $('answer').placeholder=zh?'请输入日语答案':'解答を入力';
+ const acceptsChinese=zh&&g.question.chineseInput;
+ const prompt=zh?(acceptsChinese?'请输入中文或日语答案':'请输入日语答案'):'解答を入力';
+ $('answer').placeholder=prompt;$('answer').lang=acceptsChinese?'zh-CN':'ja';$('answer').setAttribute('aria-label',prompt);
  if(!zh)return;
  $('skip').textContent=g.mode==='practice'?'查看答案':'跳过';
- $('feedback').textContent=g.question.choices?.length?'请选择正确的选项。':'请用日语输入答案。';
+ $('feedback').textContent=g.question.choices?.length?'请选择正确的选项。':(acceptsChinese?'可用中文或日语作答。':'请用日语输入答案。');
 }
 function hwSummary(p,total){
  return (p.visited===0?'未着手':p.complete?'全問に取り組み済み':'取り組み '+p.visited+'／'+total+'問')+' ｜ '+p.correct+'／'+total+'問 正解（'+p.percent+'％）'+(p.goal?' ｜ 目標達成':'');
@@ -209,7 +211,19 @@ function hwZhRender(){
    row.append(hwText('summary',(i+1)+'．'+q.question.slice(0,65)+(z.question?' ✓':'')));
    field(row,'問題文',q.question,z.question,v=>z.question=v,1800);
    q.choices.forEach((c,j)=>field(row,'選択肢 '+(j+1),c,z.choices[j],v=>z.choices[j]=v,650));
-   if(!q.choices.length)field(row,'正解の表示（採点には使いません）',q.answer,z.answer,v=>z.answer=v,360);
+   if(!q.choices.length){
+     field(row,'中国語の正答',q.answer,z.answer,v=>z.answer=v,360);
+     const allow=document.createElement('input');allow.type='checkbox';allow.checked=z.acceptChineseInput!==false;
+     const label=hwText('label','');label.className='check';label.append(allow,hwText('span','この中国語の正答を採点に使う'));
+     const copy=hwText('label','認める中国語の別解（任意・1行に1つ）');
+     const extra=document.createElement('textarea');extra.rows=2;extra.lang='zh-CN';extra.maxLength=1211;
+     extra.value=(z.chineseAliases||[]).join('\n');
+     extra.oninput=()=>{z.chineseAliases=extra.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);hwZhDirty=true;};
+     copy.append(extra);copy.hidden=!allow.checked;
+     z.acceptChineseInput=allow.checked;
+     allow.onchange=()=>{z.acceptChineseInput=allow.checked;copy.hidden=!allow.checked;hwZhDirty=true;};
+     row.append(label,copy);
+   }
    field(row,'解説',q.explanation,z.explanation,v=>z.explanation=v,1800);
    host.append(row);
  });
@@ -242,7 +256,7 @@ $('hwZhGenerate').onclick=async()=>{
      if(seq!==hwZhSeq)return;
      batch.forEach((z,i)=>{if(redo||!completed(d.overlays[offset+i]))d.overlays[offset+i]=z;});hwZhDirty=true;
    }
-   $('hwZhStatus').textContent='翻訳できました。理科の用語、否定表現、選択肢を確認し、「確認した訳文を保存」を押してください。';
+   $('hwZhStatus').textContent='翻訳できました。理科用語、否定表現、選択肢と、採点に使う中国語の正答を確認して保存してください。';
  }catch(e){if(seq===hwZhSeq)$('hwZhStatus').textContent='翻訳を途中で停止しました。確認できる箇所は残しています。再試行できます。 '+e.message;}
  finally{if(seq===hwZhSeq){hwZhBusy=false;$('hwZhItems').hidden=false;hwZhRender();}}
 };

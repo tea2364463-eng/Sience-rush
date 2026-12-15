@@ -146,6 +146,8 @@ who='teacher';const zh=context.homeworkGenerateTranslations(zhId,editor.stamp,0)
 assert.equal(zh.length,2);assert.ok(translationCalls.every(x=>x[1]==='ja'&&x[2]==='zh-CN'&&!x[0].includes('@')));
 assert.throws(()=>context.homeworkSaveTranslations(zhId,editor.stamp,[]),/すべて/);
 zh[1].choices[0]='冷锋';zh[1].choices[1]='暖锋';zh[1].question='下列选项中哪一个正确？';
+zh[0].answer='凝结';zh[0].chineseAliases=['凝結','  凝结  '];
+assert.equal(zh[0].acceptChineseInput,true);
 assert.equal(context.homeworkSaveTranslations(zhId,editor.stamp,zh),true);
 const backup=records.Assignments.rows[1][2];
 records.Assignments.rows[1][2]='["q2"]';
@@ -165,15 +167,25 @@ const jp=context.homeworkStart(zhId,'p1','practice',false,'','ja'),cn=context.ho
 assert.equal(jp.language,'ja');assert.ok(!jp.questions[1].zh);
 assert.equal(cn.language,'zh-CN');assert.equal(cn.questions[1].zh.answer,'冷锋');
 assert.equal(cn.questions[1].choices[0].id,'c1');
+assert.ok(cn.questions[0].chineseInput);
+assert.ok(cn.questions[0].aliases.includes('凝结'));
+assert.ok(jp.questions[0].aliases.includes('凝结'));
+assert.ok(!cn.questions[1].chineseInput);
+assert.equal(cn.questions[0].aliases.filter(a=>a==='凝结').length,1);
+assert.throws(()=>save(zhId,'p1',[q1('蒸发','correct',2)]),/一致/);
+assert.equal(save(zhId,'p1',[q1('蒸发','wrong',2)]).progress.correct,0);
+assert.equal(save(zhId,'p1',[q1(' 凝 结 ','correct',2)]).progress.correct,1);
+assert.equal(save(zhId,'p1',[q1('別の答え','correct',2)]).progress.correct,1);
+
 assert.equal(translationCalls.length,afterTranslation,'student view does not request a translation');
-assert.equal(save(zhId,'p1',[q2('c1')]).progress.correct,1);
-assert.equal(context.homeworkStart(zhId,'p1','practice',true,'','zh-CN').questions.length,1);
+assert.equal(save(zhId,'p1',[q2('c1')]).progress.correct,2);
+assert.equal(context.homeworkStart(zhId,'p1','practice',true,'','zh-CN').questions.length,0);
 who='other';assert.throws(()=>context.homeworkStart(zhId,'p1','practice',false,'','zh-CN'),/対象/);
 assert.equal(jp.questions[1].id,cn.questions[1].id);
 console.log('PASS: teacher-only generation and review, source change protection, frozen translations, per-student language view, no student translation calls, original choice IDs and homework scores.');
 // Presentation layer only: shuffled visual order cannot change the chosen stable ID.
 const zhUiSource=read('HomeworkUI.html').split('function hwChoiceText')[1].split('function hwSummary')[0];
-const visible={};const zhUi=vm.createContext({$:id=>visible[id]??={}, q:cn.questions[1]});
+const visible={};const zhUi=vm.createContext({$:id=>visible[id]??={setAttribute(){}}, q:cn.questions[1]});
 vm.runInContext('function hwChoiceText'+zhUiSource,zhUi);
 assert.equal(zhUi.hwChoiceText(cn.questions[1],cn.questions[1].choices[1]),'暖锋');
 assert.equal(zhUi.hwChoiceText(jp.questions[1],jp.questions[1].choices[0]),'寒冷前線');
@@ -182,3 +194,26 @@ assert.equal(visible.feedback.textContent,'请选择正确的选项。');
 zhUi.hwPlayLabels({mode:'practice',question:{choices:[]}});
 assert.equal(visible.submit.textContent,'解答 ↵');
 console.log('PASS: Chinese option rendering by stable ID and Japanese controls restored for normal practice.');
+
+zhUi.hwPlayLabels({mode:'practice',homework:{language:'zh-CN'},question:cn.questions[0]});
+assert.equal(visible.answer.lang,'zh-CN');
+assert.match(visible.feedback.textContent,/中文或日语/);
+const core=vm.runInNewContext(read('Core.html').replace(/<\/?script>/g,'')+'\nCore');
+assert.ok(core.matches(cn.questions[0],'凝结'));
+assert.ok(core.matches(cn.questions[0],'別の答え'));
+assert.ok(!core.matches(cn.questions[0],'蒸发'));
+assert.ok(!core.matches(cn.questions[1],'冷锋'));
+assert.deepEqual(Array.from(context.hwZhAnswerTerms_({choices:[]},{answer:'凝结'})),[]);
+assert.deepEqual(Array.from(context.hwZhAnswerTerms_({choices:[]},{answer:'凝结',acceptChineseInput:false})),[]);
+console.log('PASS: reviewed Chinese typed answers and aliases match in both browser and server, rejected answers stay wrong, legacy translations and choice scoring are unchanged.');
+// Drive the live key handlers: Enter confirming the Chinese IME candidate is not a submission.
+const inputHandlers={};let inputTime=0,submissions=0;
+const handlerSource=read('Index.html').split('let composing=false,compositionEnded=-Infinity;')[1].split('function submit(){')[0];
+const ime=vm.createContext({$:()=>({addEventListener:(type,fn)=>inputHandlers[type]=fn}),performance:{now:()=>inputTime},submit:()=>submissions++});
+vm.runInContext('let composing=false,compositionEnded=-Infinity;'+handlerSource,ime);
+const enter=(args={})=>inputHandlers.keydown({key:'Enter',preventDefault(){},...args});
+inputHandlers.compositionstart();enter({isComposing:true});enter({keyCode:229});
+inputHandlers.compositionend();enter();
+assert.equal(submissions,0);
+inputTime=71;enter();assert.equal(submissions,1);
+console.log('PASS: Chinese IME candidate confirmation does not submit; a subsequent Enter does.');

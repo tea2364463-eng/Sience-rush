@@ -190,18 +190,22 @@ function homeworkStart(id,periodId,mode,missingOnly,previewEmail,language){
   if(now<p.start||now>=p.end)throw Error('課題に解答できる期間ではありません。');
   if(!['normal','endless','review','practice','dungeon'].includes(mode)||(!user.teacher||previewEmail)&&!String(settings.allowedModes).split(',').includes(mode))throw Error('この演習モードは利用できません。');
   const summary=homeworkSummary_(a,homeworkMarksFor_(db,a,p,email));
-  const zh=language==='zh-CN'?hwZhPublished_(db,a):null;
+  const overlays=hwZhPublished_(db,a),zh=language==='zh-CN'?overlays:null;
   const questions=homeworkDecorate_(db,homeworkQuestions_(db,a.refs))
-    .map((q,i)=>zh?{...q,zh:zh[i]}:q).filter((q,i)=>!missingOnly||summary.status[i]!=='2');
+    .map((q,i)=>{
+      const terms=hwZhAnswerTerms_(q,overlays?.[i]);
+      return {...q,aliases:[...q.aliases,...terms],...(zh?{zh:zh[i],chineseInput:terms.length>0}:{})};
+    }).filter((q,i)=>!missingOnly||summary.status[i]!=='2');
   return {id:a.id,periodId:p.id,title:a.title+' / '+p.label,questions,language:zh?'zh-CN':'ja',settings,serverNow:Date.now(),end:p.end};
 }
 function homeworkSolutions_(db,a){
   let cache=null;
-  try{cache=CacheService.getScriptCache();const v=cache.get('homework-v1:'+a.id);if(v)return JSON.parse(v);}catch(_){}
-  const keys=homeworkQuestions_(db,a.refs).map(q=>q.choices.length
+  try{cache=CacheService.getScriptCache();const v=cache.get('homework-v2:'+a.id);if(v)return JSON.parse(v);}catch(_){}
+  const overlays=hwZhPublished_(db,a);
+  const keys=homeworkQuestions_(db,a.refs).map((q,i)=>q.choices.length
     ?{options:q.choices.map(c=>c.id),answer:q.choices.find(c=>c.correct)?.id}
-    :{texts:[q.answer,...q.aliases].map(normalize_)});
-  try{cache?.put('homework-v1:'+a.id,JSON.stringify(keys),600);}catch(_){}
+    :{texts:[q.answer,...q.aliases,...hwZhAnswerTerms_(q,overlays?.[i])].map(normalize_)});
+  try{cache?.put('homework-v2:'+a.id,JSON.stringify(keys),600);}catch(_){}
   return keys;
 }
 function homeworkSaveAnswers(input){
@@ -284,7 +288,7 @@ function homeworkGenerateTranslations(id,stamp,offset){
   return d.questions.slice(offset,offset+4).map(q=>{
     const choices=q.choices.map(c=>translate(c.text));
     const index=q.choices.findIndex(c=>c.correct);
-    return {question:translate(q.question),answer:index<0?translate(q.answer):choices[index]||'',explanation:translate(q.explanation),choices};
+    return {question:translate(q.question),answer:index<0?translate(q.answer):choices[index]||'',explanation:translate(q.explanation),choices,acceptChineseInput:index<0,chineseAliases:[]};
   });
 }
 function homeworkSaveTranslations(id,stamp,items){
@@ -298,7 +302,16 @@ function homeworkSaveTranslations(id,stamp,items){
       if(!x||!Array.isArray(x.choices)||x.choices.length!==q.choices.length)throw Error('選択肢と訳文の数が一致しません。');
       const choices=x.choices.map((s,j)=>plain_(s,650,!!q.choices[j].text));
       const at=q.choices.findIndex(c=>c.correct);
-      return {question:plain_(x.question,1800,true),answer:at<0?plain_(x.answer,360,true):choices[at]||'',explanation:plain_(x.explanation,1800,!!q.explanation),choices};
+      const acceptChineseInput=!q.choices.length&&x.acceptChineseInput===true;
+      const answer=at<0?plain_(x.answer,acceptChineseInput?100:360,true):choices[at]||'';
+      const aliasInput=acceptChineseInput&&Array.isArray(x.chineseAliases)?x.chineseAliases:[];
+      if(aliasInput.length>12)throw Error('中国語の別解は1問につき12個までです。');
+      if(acceptChineseInput&&!normalize_(answer))throw Error('採点に使う中国語の正答を入力してください。');
+      const seen=new Set([normalize_(answer),normalize_(q.answer),...q.aliases.map(normalize_)]);
+      const chineseAliases=aliasInput.map(s=>plain_(s,100,true)).filter(s=>{
+        const key=normalize_(s);if(!key||seen.has(key))return false;seen.add(key);return true;
+      });
+      return {question:plain_(x.question,1800,true),answer,explanation:plain_(x.explanation,1800,!!q.explanation),choices,acceptChineseInput,chineseAliases};
     });
     const json=JSON.stringify(data),chunks=[];let pos=0;
     // Prefix every cell to keep it text and avoid spreadsheet formula interpretation.
@@ -317,4 +330,8 @@ function homeworkSaveTranslations(id,stamp,items){
 function hwZhPublished_(db,a){
   const stored=hwZhStored_(db,a.id);
   return stored?.stamp===hwZhStamp_(a.sourceId,a.refs)&&stored.data.length===a.refs.length?stored.data:null;
+}
+
+function hwZhAnswerTerms_(q,z){
+  return !q.choices.length&&z?.acceptChineseInput===true&&z.answer?[z.answer,...(z.chineseAliases||[])]:[];
 }
