@@ -1,6 +1,6 @@
 <script>
 /* The ordinary game engine renders both practice and homework. Only the homework route writes assessment progress. */
-const hwQueue=[],hwDemoMarks=new Map();
+const hwQueue=[],hwDemoMarks=new Map(),hwOpenTasks=new Map(),hwReportFilters=new Map();
 const hwDemoScope=()=>state.preview?'preview:'+(state.preview.email||'sample'):'teacher';
 function hwDemoKey(id,pid){return hwDemoScope()+'|'+id+'|'+pid;}
 function hwDemoProgress(a,p){
@@ -39,28 +39,57 @@ function hwPlayLabels(g){
 function hwSummary(p,total){
  return (p.visited===0?'未着手':p.complete?'全問に取り組み済み':'取り組み '+p.visited+'／'+total+'問')+' ｜ '+p.correct+'／'+total+'問 正解（'+p.percent+'％）'+(p.goal?' ｜ 目標達成':'');
 }
+function hwRenderResult(g){
+ const h=g?.homework;
+ $('hwResultOverview').hidden=!h;
+ if(!h)return;
+ const demo=!!(state.user?.teacher||state.preview),zh=h.language==='zh-CN',t=(ja,cn)=>zh?cn:ja;
+ const cards=$('hwResultOverview').querySelectorAll('.stat');
+ cards[0].firstChild.nodeValue=t('今回の正解数','本次答对');cards[1].firstChild.nodeValue=t('期間全体の到達率','本阶段累计正确率');
+ const progress=demo?hwDemoProgress({id:h.id,total:h.periodTotal,target:null},{id:h.periodId}):h.progress;
+ const pending=hwQueue.some(x=>x.run===h);
+ $('hwRunCorrect').textContent=t(g.correct+'問',g.correct+'题');
+ $('hwPeriodProgress').textContent=progress?t(progress.correct+'／'+h.periodTotal+'問（'+progress.percent+'％）',progress.correct+' / '+h.periodTotal+'题（'+progress.percent+'%）'):'—';
+ let message='',tone='';
+ if(demo){message=t('試遊の記録（このタブのみ）','仅本标签页的试做记录');}
+ else if(h.rejected){message=t('受付終了のため、記録されなかった解答があります。到達率は最後に記録された値です。','提交已截止，部分答案未记录。这里显示最后一次保存的正确率。');tone='warn';}
+ else if(pending&&hwError&&!hwSending){message=t('未送信の記録があります。「再送」を押してください。到達率は最後に記録された値です。','有未提交的记录，请重新发送。这里显示最后一次保存的正确率。');tone='warn';}
+ else if(pending){message=t('送信中… 到達率は送信完了後に更新します。','正在提交，保存后更新正确率。');}
+ else if(h.saved){message=t('記録済み','已记录');tone='ok';}
+ else{message=t('今回は記録する解答がありません。','本次没有需要记录的答案。');}
+ $('hwResultStateWrap').dataset.tone=tone;$('hwResultState').textContent=message;
+ $('hwResultRetry').textContent=t('課題の記録を再送','重新发送记录');
+ $('hwResultRetry').hidden=demo||!pending||hwSending||!hwError;
+}
 function hwSyncLabel(){
  $('hwPending').textContent=hwError|| (hwQueue.length?'課題の記録を送信中：'+hwQueue.length+'件':'');
  $('hwRetry').hidden=!hwQueue.length||hwSending;
+ if(state.screen==='result'&&state.game?.homework)hwRenderResult(state.game);
 }
 function hwRecord(g,e){
  if(state.user.teacher||state.preview){hwDemoRecord(g.homework,e);return;}
- hwQueue.push({id:g.homework.id,periodId:g.homework.periodId,event:{id:e.id,revision:e.revision,answer:e.answer,status:e.status}});
+ hwQueue.push({id:g.homework.id,periodId:g.homework.periodId,run:g.homework,event:{id:e.id,revision:e.revision,answer:e.answer,status:e.status}});
  hwError='';hwSyncLabel();void hwFlush();
 }
 async function hwFlush(){
  if(hwSending||!hwQueue.length||state.preview||state.user?.teacher)return;
- hwSending=true;hwSyncLabel();
+ hwSending=true;hwError='';hwSyncLabel();
  try{
    while(hwQueue.length){
-     const q=hwQueue[0],events=[];
+     const q=hwQueue[0],events=[],runs=new Set();
      for(const x of hwQueue){
        if(x.id!==q.id||x.periodId!==q.periodId||events.length>=8)break;
-       events.push(x.event);
+       events.push(x.event);runs.add(x.run);
      }
      const r=await call('homeworkSaveAnswers',{id:q.id,periodId:q.periodId,events});
      if(!r.saved&&!r.closed)throw Error('保存を確認できませんでした。');
      hwQueue.splice(0,events.length);
+     for(const h of runs){
+       if(r.closed)h.rejected=true;
+       else{h.saved=true;if(r.progress)h.progress=r.progress;}
+     }
+     const current=state.game?.homework;
+     if(r.progress&&current?.id===q.id&&current.periodId===q.periodId)current.progress=r.progress;
      if(r.closed)hwError='締切または課題の削除により、受け付けられなかった記録があります。';
      hwSyncLabel();
    }
@@ -70,8 +99,9 @@ async function hwFlush(){
 }
 async function hwStudent(){
  const seq=++hwLoad, user=state.user,preview=state.preview,email=preview?.email||'',demo=!!(user?.teacher||preview);
+ const scope=demo?hwDemoScope():user?.email;
  if(!user||state.screen!=='home')return;
- $('hwList').replaceChildren();$('hwStudentPanel').hidden=false;$('hwStudentStatus').textContent='課題を読み込み中…';
+ $('hwStudentPanel').hidden=false;$('hwStudentStatus').textContent='課題を読み込み中…';
  try{
    const data=await call('homeworkStudentList',email);
    if(seq!==hwLoad||state.screen!=='home'||state.user!==user)return;
@@ -79,18 +109,31 @@ async function hwStudent(){
    if(!data.tasks.length)list.append(hwText('p','配布されている課題はありません。','muted'));
    const ordered=data.tasks.slice().sort((a,b)=>Number(b.periods.some(p=>p.start<=data.serverNow&&data.serverNow<p.end))-Number(a.periods.some(p=>p.start<=data.serverNow&&data.serverNow<p.end))||b.periods[0].start-a.periods[0].start);
    for(const task of ordered){
-     const section=document.createElement('details');section.className='hw-card';
+     const section=document.createElement('details');section.className='hw-card ui-fold';
      const active=task.periods.some(p=>p.start<=data.serverNow&&data.serverNow<p.end);
-     section.open=active||ordered.length===1;
-     section.append(hwText('summary',task.title+' ｜ '+task.total+'問'+(task.target===null?'':' ｜ 目標 '+task.target+'％')));
+     const upcoming=task.periods.some(p=>data.serverNow<p.start);
+     const openKey=scope+'|'+task.id+'|'+(active?'active':upcoming?'upcoming':'closed');
+     section.open=hwOpenTasks.get(openKey)??active;
+     const initiallyOpen=section.open;
+     let firstToggle=initiallyOpen;
+     section.addEventListener('toggle',()=>{if(firstToggle){firstToggle=false;if(section.open===initiallyOpen)return;}hwOpenTasks.set(openKey,section.open);});
+     const title=document.createElement('summary'),label=hwText('span',task.title+' ｜ '+task.total+'問','hw-title');
+     const chip=hwText('span',active?'受付中':upcoming?'開始前':'終了','ui-chip');chip.dataset.tone=active?'active':'';
+     title.append(label,chip);section.append(title);
+     const body=document.createElement('div');body.className='fold-body stack';section.append(body);
+     if(task.target!==null)body.append(hwText('small','目標到達率 '+task.target+'％','muted'));
      for(const period of task.periods){
        const p=demo?hwDemoProgress(task,period):period.progress;
        const box=document.createElement('div');box.className='hw-window stack';
        const status=data.serverNow<period.start?'開始前':data.serverNow>=period.end?'終了':'解答受付中';
-       box.append(hwText('strong',period.label+' ｜ '+status),hwText('small',hwDate(period.start)+' 〜 '+hwDate(period.end)+' 締切','muted'),
-        hwText('div',hwSummary(p,task.total)));
+       box.dataset.active=String(status==='解答受付中');
+       const info=document.createElement('div');info.className='hw-period-info';
+       const badge=hwText('span',status,'ui-chip');badge.dataset.tone=status==='解答受付中'?'active':'';
+       info.append(hwText('strong',period.label),badge);
+       const due=hwText('small',status==='解答受付中'?'締切：'+hwDate(period.end):hwDate(period.start)+' 〜 '+hwDate(period.end),'hw-period-time');
+       box.append(info,due,hwText('div',hwSummary(p,task.total),'hw-period-progress'));
        if(p.visited>0&&!data.blocked){
-         const detail=document.createElement('details');
+         const detail=document.createElement('details');detail.className='ui-nested';
          detail.append(hwText('summary','問題別の結果（未挑戦 '+(task.total-p.visited)+'問／まだ正解していない '+(p.visited-p.correct)+'問）'));
          detail.addEventListener('toggle',async()=>{
            if(!detail.open||detail.dataset.loaded)return;
@@ -104,7 +147,7 @@ async function hwStudent(){
          box.append(detail);
        }
        if(status==='解答受付中'&&!data.blocked){
-         const row=document.createElement('div');row.className='row';
+         const row=document.createElement('div');row.className='hw-start-row';
          const lang=document.createElement('select');
          lang.setAttribute('aria-label','表示言語／显示语言');
          lang.add(new Option('日本語','ja'));lang.add(new Option('简体中文','zh-CN'));
@@ -124,12 +167,13 @@ async function hwStudent(){
              begin.textContent=zh?'开始作答':'課題を解く';
              if(retry)retry.textContent=zh?'只做尚未答对的题目':'まだ正解していない問題だけ';
            };
+           if(retry)retry.classList.add('ui-secondary');
            if(task.hasChinese){lang.onchange=()=>{try{localStorage.setItem('sience-rush-homework-language',lang.value);}catch(_){}setLanguage();};row.append(lang);}
-           setLanguage();row.append(begin,mode);if(retry)row.append(retry);
+           setLanguage();row.append(mode,begin);if(retry)row.append(retry);
          }else row.append(hwText('small','教員の設定で利用できるモードがありません。'));
          box.append(row);
        }
-       section.append(box);
+       body.append(box);
      }
      list.append(section);
    }
@@ -143,7 +187,7 @@ async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
  hwStartBusy=true;
  const screen=state.screen,user=state.user,preview=state.preview,demo=!!(user.teacher||preview),begin=performance.now();
  try{
-   notice('課題を読み込み中…');
+   notice(language==='zh-CN'?'正在加载题目…':'課題を読み込み中…');
    const data=await call('homeworkStart',id,periodId,mode,!demo&&missingOnly,preview?.email||'',language);
    if(state.screen!==screen||state.user!==user)return;
    // Use server time and a monotonic clock locally. The server independently checks receipt time.
@@ -160,7 +204,7 @@ async function hwBegin(id,periodId,mode,missingOnly,language='ja'){
    if(Core.timed(mode)&&(!Number.isInteger(base)||base<5||base>120))throw Error('演習ホームで制限時間を確認してください。');
    const demoIndex=demo?new Map(data.questions.map((q,i)=>[String(q.id)+':'+q.revision,i])):null;
    state.game={sessionId:uid(),sessionStartedAt:Date.now(),assignmentId:'',assignmentTitle:'',mode,base,pool:list,deck:Core.deck(list,ordered),ordered,total:list.length,answered:0,correct:0,first:0,combo:0,best:0,score:0,bosses:0,bossHp:Core.BOSSES[0].hp,endReason:'',missed:new Map(),phase:'active',frame:0,timerId:0,question:null,
-     homework:{id,periodId,title:data.title,closes,mode,missingOnly,demoIndex,language:data.language}};
+     homework:{id,periodId,title:data.title,closes,mode,missingOnly,demoIndex,language:data.language,periodTotal:data.total||list.length,progress:data.progress||null,saved:false,rejected:false}};
    const game=state.game;
    show('game');nextQuestion();startPlayWatch(game);
    const close=()=>{
@@ -275,7 +319,9 @@ $('hwSource').addEventListener('change',()=>{
  if(hwZhBusy){$('hwZhStatus').textContent='処理が終わってから問題セットを保存し直してください。';return;}
  hwZhReset();$('hwZhPanel').hidden=true;
 });
-function hwEdit(a,sourceId){
+function hwEdit(a,sourceId,open=false){
+ if(open){$('hwEditor').open=true;$('hwEditorStatus').textContent='';}
+ $('hwZhPanel').open=false;
  hwDraft=a?.id||'';hwEditingPublished=!!a?.publishedAt;
  const now=hwCatalog?.serverNow||Date.now(),started=hwEditingPublished&&a.periods.some(p=>p.start<=now);
  $('hwEditorTitle').textContent=hwEditingPublished?'公開済みの課題を編集':a?'下書きを編集':'新しい課題';
@@ -302,54 +348,74 @@ async function hwTeacher(requestedSource){
    for(const a of data.sets)$('hwSource').add(new Option(a.title+'（'+a.questionIds.length+'問）',a.id));
    $('hwSource').value=source||'';
    $('hwClasses').replaceChildren();for(const c of data.classes)$('hwClasses').add(new Option(c,c,false,classes.has(c)));
-   const report=$('hwReportClass').value;$('hwReportClass').replaceChildren(new Option('全対象クラス',''));
-   for(const c of data.classes)$('hwReportClass').add(new Option(c,c));
-   if(data.classes.includes(report))$('hwReportClass').value=report;
-   if(requestedSource)hwEdit(null,requestedSource);
+   if(requestedSource){hwEdit(null,requestedSource,true);$('hwEditor').scrollIntoView({block:'nearest'});}
    else if(!$('hwPeriods').children.length)hwEdit(null);
    hwRenderTeacherTasks();
  }catch(e){error(e);}
 }
 function hwRenderTeacherTasks(){
  if(!hwCatalog)return;
+ const host=$('hwTeacherList'),scroll=host.scrollTop;
  table('hwTeacherList',['課題','対象クラス','期間','状態','操作'],hwCatalog.tasks.filter(a=>!!a.archived===$('hwShowArchived').checked).map(a=>{
-   const actions=document.createElement('div');actions.className='row';
+   const actions=document.createElement('div');actions.className='ui-actions';
    if(a.publishedAt)actions.append(hwButton('結果を見る',()=>hwReport(a.id)));
-   if(!a.archived)actions.append(hwButton('編集',()=>hwEdit(a)));
-   actions.append(hwButton(a.archived?'復元':'削除',async()=>{
+   if(!a.archived)actions.append(hwButton('編集',()=>{
+     hwEdit(a,null,true);$('hwEditorTitle').focus({preventScroll:true});$('hwEditor').scrollIntoView({block:'nearest'});
+   }));
+   const archive=hwButton(a.archived?'復元':'削除',async()=>{
      if(!confirm(a.archived?'課題を復元しますか？ 指定期間内なら生徒に再表示されます。':'課題を削除しますか？ 生徒画面から非表示になりますが、成績記録は残ります。'))return;
      try{
        await call('homeworkSetArchived',a.id,!a.archived);
        if(hwDraft===a.id)hwEdit(null);
        await hwTeacher();notice(a.archived?'課題を復元しました。':'課題を削除しました。記録は「削除済み」で確認できます。');
      }catch(e){error(e);}
-   }));
-   return [a.title,a.classes.join('・'),a.periods.map(p=>p.label).join('／'),a.archived?'削除済み':a.publishedAt?'公開済み・'+a.total+'問':'下書き',actions];
+   });
+   archive.classList.add('ui-secondary');if(!a.archived)archive.classList.add('danger');actions.append(archive);
+   const dates=document.createElement('div');dates.className='stack';dates.style.gap='4px';
+   for(const p of a.periods)dates.append(hwText('small',p.label+'：'+hwDate(p.start)+' 〜 '+hwDate(p.end)));
+   const status=hwText('span',a.archived?'削除済み':a.publishedAt?'公開済み・'+a.total+'問':'下書き','ui-chip');
+   status.dataset.tone=a.archived?'warn':a.publishedAt?'active':'';
+   return [a.title,a.classes.join('・'),dates,status,actions];
  }));
+ host.scrollTop=scroll;
 }
 async function hwReport(id){
- const seq=++hwReportLoad;hwReportId=id;$('hwReport').hidden=false;$('hwDetails').replaceChildren();
- $('hwReportTitle').textContent='集計中…';$('hwReportTable').replaceChildren();$('hwQuestionTable').replaceChildren();
+ const dialog=$('hwReport'),same=dialog.open&&hwReportId===id,seq=++hwReportLoad;
+ if(!same){
+   $('hwReportQuestions').open=false;
+   const select=$('hwReportClass'),previous=hwReportFilters.get(id)??select.value;
+   const choices=hwCatalog?.tasks.find(a=>a.id===id)?.classes||hwCatalog?.classes||[];
+   select.replaceChildren(new Option('全対象クラス',''),...choices.map(c=>new Option(c,c)));
+   if(choices.includes(previous))select.value=previous;
+ }
+ hwReportId=id;
+ $('hwReportTitle').textContent=hwCatalog?.tasks.find(a=>a.id===id)?.title||'課題の結果';
+ $('hwReportStatus').textContent='集計中…';$('hwReportTable').replaceChildren();$('hwQuestionTable').replaceChildren();
+ if(!dialog.open)dialog.showModal();
  try{
    const r=await call('homeworkTeacherReport',id,$('hwReportClass').value);
-   if(seq!==hwReportLoad||state.screen!=='admin')return;
+   if(seq!==hwReportLoad||!dialog.open||state.screen!=='admin')return;
    $('hwReportTitle').textContent=r.title+' ｜ '+r.total+'問';
-   table('hwReportTable',['クラス','生徒',...r.periods.map(p=>p.label),'問題別'],r.students.map(s=>[s.className,s.name,...s.periods.map(p=>hwSummary(p,r.total)),
-     hwButton('内訳',()=>{
-       $('hwDetails').replaceChildren(hwText('strong',s.name+' の問題別結果'));
+   $('hwReportStatus').textContent='表示中：'+r.students.length+'人';
+   table('hwReportTable',['クラス','生徒',...r.periods.map(p=>p.label),'内訳'],r.students.map(s=>[s.className,s.name,...s.periods.map(p=>hwSummary(p,r.total)),
+     hwButton('問題別の内訳',()=>{
+       $('hwDetailTitle').textContent=s.name+' の問題別結果';
        const list=document.createElement('ol');
        r.questions.forEach((q,i)=>list.append(hwText('li',q+'：'+s.periods.map((p,j)=>r.periods[j].label+' '+(['未挑戦','未正解／パス','正解済み'][Number(p.status[i])]||'未挑戦')).join(' ｜ '))));
-       $('hwDetails').append(list);
+       $('hwDetails').replaceChildren(list);$('hwDetailsDialog').showModal();
      })]));
    table('hwQuestionTable',['問題',...r.periods.map(p=>p.label+'（正解者／対象）')],r.questions.map((q,i)=>[q,...r.periods.map((p,j)=>r.students.filter(s=>s.periods[j].status[i]==='2').length+'／'+r.students.length)]));
- }catch(e){if(seq===hwReportLoad){$('hwReportTitle').textContent='集計を読み込めませんでした';error(e);}}
+ }catch(e){if(seq===hwReportLoad)$('hwReportStatus').textContent='集計を読み込めませんでした：'+e.message;}
 }
+$('hwReportBack').onclick=()=>$('hwReport').close();
+$('hwDetailsBack').onclick=()=>$('hwDetailsDialog').close();
+$('hwReport').addEventListener('close',()=>{if(!$('hwReport').open)++hwReportLoad;});
 $('hwRefreshStudent').onclick=hwStudent;
-$('hwRetry').onclick=hwFlush;
-$('hwReportClass').onchange=()=>{if(hwReportId)void hwReport(hwReportId);};
+$('hwRetry').onclick=hwFlush;$('hwResultRetry').onclick=hwFlush;
+$('hwReportClass').onchange=()=>{if(hwReportId){hwReportFilters.set(hwReportId,$('hwReportClass').value);void hwReport(hwReportId);}};
 $('hwRefreshTeacher').onclick=()=>hwTeacher();
 $('hwShowArchived').onchange=hwRenderTeacherTasks;
-$('hwNew').onclick=()=>hwEdit(null);
+$('hwNew').onclick=()=>{hwEdit(null,null,true);$('hwTitle').focus();};
 $('hwAddPeriod').onclick=()=>{if($('hwPeriods').children.length<12)hwPeriodEditor();};
 $('hwFromSet').onclick=()=>{
  const id=editingAssignment;
@@ -360,20 +426,25 @@ $('hwForm').addEventListener('submit',async e=>{
  e.preventDefault();const publish=e.submitter?.value==='publish';
  if(hwZhBusy){error('翻訳の処理が終わってから保存してください。');return;}
  if(hwZhDirty){error('続ける前に「確認した訳文を保存」を押してください。');return;}
- if(publish&&!confirm('公開時点の問題を固定します。公開後は期間・対象クラス・問題を変更できません。公開しますか？'))return;
+ if(publish&&!confirm('公開時点の問題を固定します。対象クラスと解答期間を確認しましたか？'))return;
+ $('hwEditorStatus').dataset.tone='';$('hwEditorStatus').textContent=publish?'公開中…':'保存中…';
  const buttons=Array.from(e.currentTarget.querySelectorAll('button[type=submit]'));buttons.forEach(b=>b.disabled=true);
  try{
    const input={id:hwDraft,title:$('hwTitle').value,sourceId:$('hwSource').value,
      target:$('hwTarget').value,classes:Array.from($('hwClasses').selectedOptions,o=>o.value),
      periods:Array.from($('hwPeriods').children,x=>Object.fromEntries(Array.from(x.querySelectorAll('[data-period-field]'),f=>[f.dataset.periodField,f.value])))};
    if(hwEditingPublished){
-     await call('homeworkEditPublished',input);await hwTeacher();notice('課題の設定を更新しました。問題と記録は変更していません。');return;
+     await call('homeworkEditPublished',input);await hwTeacher();
+     $('hwEditorStatus').dataset.tone='ok';$('hwEditorStatus').textContent='変更を保存しました。問題と記録はそのままです。';return;
    }
    const id=await call('homeworkSaveDraft',input);hwDraft=id;
    if(!hwZhEdit)hwZhReset();
    if(publish){await call('homeworkPublish',id);hwEdit(null);}
-   await hwTeacher();notice(publish?'課題を公開し、問題を固定しました。':'下書きを保存しました。');
- }catch(e){error(e);}finally{buttons.forEach(b=>b.disabled=false);}
+   await hwTeacher();
+   $('hwEditorStatus').dataset.tone='ok';
+   const task=hwCatalog?.tasks.find(a=>a.id===id);
+   $('hwEditorStatus').textContent=publish?'公開しました：'+input.title+' ｜ 対象 '+input.classes.join('・')+(task?' ｜ '+task.periods.map(p=>p.label+'：'+hwDate(p.start)+' 〜 '+hwDate(p.end)).join('／'):''):'下書きを保存しました。';
+ }catch(e){$('hwEditorStatus').dataset.tone='warn';$('hwEditorStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}
 });
 window.addEventListener('online',hwFlush);
 </script>

@@ -196,7 +196,7 @@ function homeworkStart(id,periodId,mode,missingOnly,previewEmail,language){
       const terms=hwZhAnswerTerms_(q,overlays?.[i]);
       return {...q,aliases:[...q.aliases,...terms],...(zh?{zh:zh[i],chineseInput:terms.length>0}:{})};
     }).filter((q,i)=>!missingOnly||summary.status[i]!=='2');
-  return {id:a.id,periodId:p.id,title:a.title+' / '+p.label,questions,language:zh?'zh-CN':'ja',settings,serverNow:Date.now(),end:p.end};
+  return {id:a.id,periodId:p.id,title:a.title+' / '+p.label,total:a.refs.length,progress:summary,questions,language:zh?'zh-CN':'ja',settings,serverNow:Date.now(),end:p.end};
 }
 function homeworkSolutions_(db,a){
   let cache=null;
