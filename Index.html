@@ -393,7 +393,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 </div>
 <div id="classroom" data-admin-panel class="panel stack" hidden>
 <div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">解答時間・モード設定</button></div>
-<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><h3>利用制限</h3><div class="ui-control-grid"><section id="globalPlayClass" class="ui-control-card"></section><section id="classPlayControl" class="ui-control-card" aria-label="学級別の利用制限"></section><section id="missionPlayClass" class="ui-control-card"></section><section class="ui-control-card"><strong>モード別の利用可否</strong><small>生徒が利用できる演習モードを個別に設定します。期間付き課題にも適用されます。</small><button class="ui-secondary" id="restrictionModeSettings" type="button">モード別設定を開く</button></section></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・学級別・個別のプレイ禁止や SELECT MISSION の制限は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
+<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><h3>利用制限</h3><div class="stack"><h4 style="margin:0">① プレイ自体の可否</h4><small>禁止中は何もプレイできません。解除しても、下の「プレイできる範囲」の設定は変わりません。</small><div class="ui-control-grid" aria-label="プレイ自体の可否"><section id="globalPlayClass" class="ui-control-card"></section><section id="classPlayControl" class="ui-control-card" aria-label="学級別の利用制限"></section></div><h4 style="margin:0">② プレイできる範囲</h4><div class="ui-control-grid" aria-label="プレイできる範囲"><section id="missionPlayClass" class="ui-control-card"></section><section class="ui-control-card"><strong>モード別の利用可否</strong><small>利用できる演習モードを選びます。通常演習・期間付き課題の両方に適用されます。</small><button class="ui-secondary" id="restrictionModeSettings" type="button">モード別設定を開く</button></section></div></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・学級別・個別のプレイ禁止や SELECT MISSION の制限は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
 <div id="assignments" class="panel stack" hidden>
 <h3>授業用の問題セット</h3><p class="muted">授業で扱った問題を選んで保存。公開すると生徒のホームに表示されます。現在公開できるセットは全学級共通で1件です。名前を入力せず「公開する」を押すと、セット名が自動で付きます。公開方法は下の選択欄で指定します。</p>
 <div class="row"><label style="flex:1">保存済みセット<select id="assignmentSelect"><option value="">新規セット</option></select></label><button id="newAssignment">新規セット</button><button id="pauseAssignment">公開停止</button></div>
@@ -420,7 +420,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.9 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.10 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <div id="homeworkWait" class="wait-mask wait-full" hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div>
 <?!= core ?>
@@ -1275,12 +1275,12 @@ function renderGlobalPlayControl(blocked){
         const saved=await call('setAllPlayRestriction',!blocked);
         if(state.admin){state.admin.allPlayBlocked=!!saved.blocked;renderGlobalPlayControl(state.admin.allPlayBlocked);renderClassroom();}
         await adminRefresh();
-        notice(blocked?'全体の禁止を解除しました（学級別・個別の制限は維持されます）。':'全生徒のプレイを禁止しました。');
+        notice(blocked?'全体の禁止を解除しました。学級別・個別の制限、SELECT MISSION とモード別の設定は変わりません。':'全生徒のプレイを禁止しました。');
       }
       catch(e){error(e);}finally{pendingRestrictions.delete('__all__');btn.disabled=false;}
     });
     if(!blocked)btn.classList.add('danger');
-    const help=document.createElement('small');help.textContent='通常演習と期間付き課題の両方が対象。解除しても学級別・個別の制限は維持されます。';
+    const help=document.createElement('small');help.textContent='全生徒のプレイ自体を禁止・解除します。解除しても学級別・個別の禁止は残ります。';
     host.append(status,help,btn);
   }
   renderClassPlayControl(blocked);
@@ -1295,16 +1295,16 @@ function renderMissionPlayControl(blocked){
       await call('setMissionPlayRestriction',!blocked);
       if(state.admin)state.admin.missionBlocked=!blocked;
       renderMissionPlayControl(!blocked);renderClassroom();
-      notice(blocked?'SELECT MISSION を再開しました。':'SELECT MISSION を停止しました。「課題を解く」は引き続き使えます。');
+      notice(blocked?'SELECT MISSION を再開しました。':'SELECT MISSION を停止しました。期間内の課題は、プレイ禁止やモード別の制限に従って利用できます。');
     }catch(e){error(e);}finally{pendingRestrictions.delete('mission');btn.disabled=false;}
   });
-  const help=document.createElement('small');help.textContent='授業指定・自由演習をまとめて制限します。期間付き課題とモード別の設定は変わりません。';
+  const help=document.createElement('small');help.textContent='停止すると授業指定・自由演習は使えません。期間付き課題には、この停止はかかりません。';
   host.append(status,help,btn);
 }
 function renderClassPlayControl(allBlocked=!!state.admin?.allPlayBlocked){
   const host=$('classPlayControl');host.replaceChildren();
-  const heading=document.createElement('strong');heading.textContent='学級別：全モード';
-  const help=document.createElement('small');help.textContent=allBlocked?'全生徒の禁止が優先されます。全学級が禁止中です。下の学級別設定を変更しても、全体の禁止を解除するまでは利用できません。':'選んだ学級の通常演習・期間付き課題を、全モードで禁止・解除できます。';
+  const heading=document.createElement('strong');heading.textContent='学級別';
+  const help=document.createElement('small');help.textContent=allBlocked?'全生徒の禁止が優先されます。全学級が禁止中です。下の学級別設定を変更しても、全体の禁止を解除するまでは利用できません。':'選んだ学級のプレイ自体を禁止・解除します。プレイできる範囲は下の設定に従います。';
   host.append(heading,help);
   const classes=state.admin?.classPlayControls||[];
   if(!classes.length){const empty=document.createElement('small');empty.textContent='名簿の「学級」にクラスを登録してください。';host.append(empty);return;}
@@ -1319,14 +1319,14 @@ function renderClassPlayControl(allBlocked=!!state.admin?.allPlayBlocked){
     const command=row.blocked?'学級別の禁止を解除':'学級別で禁止';
     const btn=action(command,async()=>{
       if(pendingRestrictions.has('class-play'))return;
-      if(!row.blocked&&!confirm(row.label+'の通常演習・期間付き課題を、全モードで禁止しますか？'))return;
+      if(!row.blocked&&!confirm(row.label+'のプレイを禁止しますか？ 通常演習も期間付き課題も開始できなくなります。'))return;
       pendingRestrictions.add('class-play');btn.disabled=true;error('');
       try{
         const data=await call('setClassPlayRestriction',row.key,!row.blocked);
         if(!state.admin)return;
         state.admin.classPlayControls=data.classPlayControls;
         renderClassPlayControl();
-        notice(row.label+(row.blocked?'の学級別制限を解除しました。全体・個別の設定は変わりません。':'の全モードを禁止しました。'));
+        notice(row.label+(row.blocked?'の学級別の禁止を解除しました。SELECT MISSION とモード別の設定は変わりません。':'のプレイを禁止しました。'));
       }catch(e){error(e);}finally{pendingRestrictions.delete('class-play');btn.disabled=false;}
     });
     btn.type='button';btn.setAttribute('aria-label',row.label+'：'+command);
