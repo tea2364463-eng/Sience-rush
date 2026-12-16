@@ -139,7 +139,43 @@ function playRestrictions_(db){
   }
   return map;
 }
-const ALL_PLAY_KEY='__all__', MISSION_PLAY_KEY='__select_mission__';
+const ALL_PLAY_KEY='__all__', MISSION_PLAY_KEY='__select_mission__', CLASS_MISSION_PREFIX='__class_mission__:';
+function missionClassKey_(className){
+  const label=String(className||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/^(\d+)組$/,'$1');
+  return label?CLASS_MISSION_PREFIX+encodeURIComponent(label.toLowerCase()).toLowerCase():'';
+}
+function classMissionBlocked_(db,email,restrictions,student){
+  if(!Array.from(restrictions).some(([key,blocked])=>blocked&&key.startsWith(CLASS_MISSION_PREFIX)))return false;
+  if(student===undefined)student=rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email);
+  const key=missionClassKey_(student?.[2]);
+  return !key||restrictions.get(key)===true;
+}
+function missionClassControls_(db,restrictions,roster){
+  const controls=new Map();
+  for(const row of (roster??rows_(db,'Students'))){
+    if(!String(row[0]).trim())continue;
+    const label=String(row[2]||'').trim(),key=missionClassKey_(label);
+    if(key&&!controls.has(key))controls.set(key,{key,label,blocked:restrictions.get(key)===true});
+  }
+  for(const [key,blocked] of restrictions){
+    if(!blocked||!key.startsWith(CLASS_MISSION_PREFIX)||controls.has(key))continue;
+    let label;try{label=decodeURIComponent(key.slice(CLASS_MISSION_PREFIX.length));}catch(_){continue;}
+    if(label)controls.set(key,{key,label:label+'（名簿外）',blocked:true});
+  }
+  return [...controls.values()].sort((a,b)=>a.label.localeCompare(b.label,'ja',{numeric:true}));
+}
+function setClassMissionRestriction(key,blocked){
+  const db=db_();identity_(db,true);
+  if(typeof key!=='string'||!key.startsWith(CLASS_MISSION_PREFIX)||typeof blocked!=='boolean')throw Error('学級と利用制限を確認してください。');
+  return withLock_(()=>{
+    identity_(db,true);
+    const roster=rows_(db,'Students'), flags=playRestrictions_(db);
+    if(!roster.some(r=>String(r[0]).trim()&&missionClassKey_(r[2])===key)&&!(flags.get(key)===true&&!blocked))throw Error('名簿の学級を選んでください。');
+    savePlayFlag_(db,key,blocked);
+    flags.set(key,blocked);
+    return {missionBlocked:flags.get(MISSION_PLAY_KEY)===true,classMissionControls:missionClassControls_(db,flags,roster)};
+  });
+}
 function playBlocked_(db,user){if(user.teacher)return false;const restrictions=playRestrictions_(db);return restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true;}
 function ensurePlayRestrictionSheet_(db){
   const name='PlayRestrictions',width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
@@ -152,7 +188,9 @@ function ensurePlayRestrictionSheet_(db){
 // Small authorization check: never sends other students' restrictions or question data.
 function getPlayAccess(includeSettings){
   const db=db_(),user=identity_(db,false),restrictions=user.teacher?new Map():playRestrictions_(db);
-  const blocked=restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true,missionBlocked=restrictions.get(MISSION_PLAY_KEY)===true;
+  const blocked=restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true;
+  const missionGlobalBlocked=restrictions.get(MISSION_PLAY_KEY)===true;
+  const missionBlocked=missionGlobalBlocked||(!blocked&&includeSettings===true&&classMissionBlocked_(db,user.email,restrictions));
   return includeSettings===true&&!blocked&&!missionBlocked?{blocked,missionBlocked,settings:settings_(db),assignmentKey:assignmentKey_(assignments_(db).find(a=>a.active))}:{blocked,missionBlocked};
 }
 function savePlayFlag_(db,key,blocked){
@@ -183,7 +221,7 @@ function setPlayRestriction(email,blocked){
 }
 function getBootstrap(){
   const db=db_(), user=identity_(db,false),restrictions=user.teacher?new Map():playRestrictions_(db);
-  const playBlocked=restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true,missionBlocked=restrictions.get(MISSION_PLAY_KEY)===true;
+  const playBlocked=restrictions.get(ALL_PLAY_KEY)===true||restrictions.get(user.email)===true,missionBlocked=restrictions.get(MISSION_PLAY_KEY)===true||(!playBlocked&&classMissionBlocked_(db,user.email,restrictions));
   if(playBlocked||missionBlocked)return {user,questions:[],assignment:null,settings:settings_(db),playBlocked,missionBlocked};
   let questions=activeQuestions_(db);const assignment=activeAssignment_(db,questions);
   if(assignment?.required&&!user.teacher){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
@@ -194,7 +232,7 @@ function getStudentPreview(email){
   const student=email?rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email):null;
   if(email&&!student)throw Error('名簿の生徒を選択してください。');
   const restrictions=playRestrictions_(db),playBlocked=restrictions.get(ALL_PLAY_KEY)===true||(email&&restrictions.get(email)===true);
-  const missionBlocked=restrictions.get(MISSION_PLAY_KEY)===true;
+  const missionBlocked=restrictions.get(MISSION_PLAY_KEY)===true||(!playBlocked&&!!student&&classMissionBlocked_(db,email,restrictions,student));
   let questions=playBlocked||missionBlocked?[]:activeQuestions_(db),assignment=playBlocked||missionBlocked?null:activeAssignment_(db,questions);
   if(assignment?.required){const ids=new Set(assignment.questionIds);questions=questions.filter(q=>ids.has(q.id));}
   return {questions,assignment,settings:settings_(db),playBlocked:!!playBlocked,missionBlocked,previewName:student?String(student[1]):'標準の生徒'};
@@ -407,7 +445,7 @@ function cell_(s){return typeof s==='string'&&/^[=+\-@']/.test(s)?"'"+s:s;}
 function withLock_(fn){const lock=LockService.getScriptLock();lock.waitLock(20000);try{return fn();}finally{lock.releaseLock();}}
 function getTeacherData(){
   const db=db_(); identity_(db,true);
-  const questions=activeQuestions_(db),restrictions=playRestrictions_(db),presets=lessonPresets_(db),assignment=activeAssignment_(db,questions),settings=settings_(db);return {questions,presets,activePresetId:activeLessonPreset_(presets,assignment,settings),allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,missionBlocked:restrictions.get(MISSION_PLAY_KEY)===true,assignment,assignments:assignments_(db),settings,students:rows_(db,'Students').filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
+  const questions=activeQuestions_(db),restrictions=playRestrictions_(db),presets=lessonPresets_(db),assignment=activeAssignment_(db,questions),settings=settings_(db),roster=rows_(db,'Students');return {questions,presets,classMissionControls:missionClassControls_(db,restrictions,roster),activePresetId:activeLessonPreset_(presets,assignment,settings),allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,missionBlocked:restrictions.get(MISSION_PLAY_KEY)===true,assignment,assignments:assignments_(db),settings,students:roster.filter(r=>String(r[0]).trim()).map(r=>({email:String(r[0]).trim().toLowerCase(),name:String(r[1]),className:String(r[2]),playBlocked:restrictions.get(String(r[0]).trim().toLowerCase())===true}))};
 }
 /** Edits create new revision, retaining original version for already running exercises. */
 function saveQuestion(input){
@@ -570,7 +608,7 @@ function getDashboard(filter){
     });
   });
   const studentRows=Array.from(students.values()).map(s=>{const {sessions,endlessSessions,scoreSessions,...rest}=s;return {...rest,sessions:sessions.size,maxScore:scoreSessions.size?Math.max(...scoreSessions.values()):null};}); // Map insertion order: roster sheet order first, unregistered accounts appended.
-  return {allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,missionBlocked:restrictions.get(MISSION_PLAY_KEY)===true,assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
+  return {allPlayBlocked:restrictions.get(ALL_PLAY_KEY)===true,missionBlocked:restrictions.get(MISSION_PLAY_KEY)===true,classMissionControls:missionClassControls_(db,restrictions,[...roster].map(([email,entry])=>[email,entry.name,entry.className])),assignments:assignments_(db).map(a=>({id:a.id,title:a.title})),students:studentRows,items:Array.from(items.values()).sort((a,b)=>a.first/a.attempted-b.first/b.attempted||b.attempted-a.attempted),units:Array.from(units.values()),classes:[...new Set(Array.from(roster.values()).map(r=>r.className).filter(Boolean))].sort(),availableUnits:[...new Set(questions_(db).map(q=>q.unit))].sort()};
 }
 function studentLogData_(db,email){
   const roster=rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email),names=new Map(assignments_(db).map(a=>[a.id,a.title]));
