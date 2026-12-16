@@ -293,7 +293,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="playBlockedBanner" class="panel stack play-blocked-banner" hidden><h2>プレイ禁止中</h2><p>教員により演習が制限されています。解除されるまでプレイできません。</p><div class="row"><button id="refreshPlayAccess" type="button">利用制限を再確認</button></div></div>
 <div id="hwStudentPanel" class="panel stack" aria-labelledby="hwHomeTitle" hidden><div class="ui-head"><div><span class="ui-eyebrow">先生からの課題</span><h2 id="hwHomeTitle">課題</h2></div><button class="ui-secondary" type="button" id="hwRefreshStudent">課題を再確認</button></div>
 <p class="muted">「課題を解く」から始め、期間内に送信した記録が、この課題の到達率に反映されます。</p><div id="hwStartHomeFailure" class="wait-failure row" hidden><span role="alert"></span><button type="button" class="ui-secondary">再試行</button></div><div id="hwStudentStatus" class="ui-inline-status" role="status"></div><div id="hwList" class="stack"></div></div>
-<div id="missionBlockedBanner" class="panel stack" hidden><h2>SELECT MISSION は停止中</h2><p>課題に取り組むときは、上の「課題を解く」から始めてください。</p><div class="row"><button id="refreshMissionAccess" type="button">利用制限を再確認</button></div></div>
+<div id="missionBlockedBanner" class="panel stack" hidden><h2>通常演習は利用できません</h2><p>先生が通常演習を制限しています。課題に取り組むときは、上の「課題を解く」から始めてください。</p><div class="row"><button id="refreshMissionAccess" type="button">利用制限を再確認</button></div></div>
 <div id="missionPanel" class="panel stack">
 <div><span class="ui-eyebrow">SELECT MISSION</span><h2>通常演習</h2><p class="mission-callout">練習用です。ここで解いても課題の成績には入りません。</p></div>
 <div id="assignmentBanner" class="assignment-banner" hidden><div><span class="tag">CLASS MISSION</span><strong id="assignedTitle"></strong><small id="assignedInfo"></small></div><div class="row" id="scopeButtons"><button data-scope="assigned" aria-pressed="true">授業指定</button><button data-scope="free" aria-pressed="false">自由演習</button></div></div>
@@ -388,7 +388,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 </div>
 <div id="classroom" data-admin-panel class="panel stack" hidden>
 <div class="row tabs class-subnav"><button data-class-tab="classOverview" aria-pressed="true">公開状況・プリセット</button><button data-class-tab="assignments" aria-pressed="false">問題セット編集</button><button data-class-tab="config" aria-pressed="false">解答時間・モード設定</button></div>
-<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><h3>利用制限</h3><div class="ui-control-grid"><section id="globalPlayClass" class="ui-control-card"></section><section id="missionPlayClass" class="ui-control-card"></section><section class="ui-control-card"><strong>モード別の利用可否</strong><small>生徒が利用できる演習モードを個別に設定します。期間付き課題にも適用されます。</small><button class="ui-secondary" id="restrictionModeSettings" type="button">モード別設定を開く</button></section></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・個別のプレイ禁止や SELECT MISSION の制限は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
+<div id="classOverview" class="stack"><div class="class-summary" id="classSummary"></div><h3>利用制限</h3><div class="ui-control-grid"><section id="globalPlayClass" class="ui-control-card"></section><section id="missionPlayClass" class="ui-control-card"></section><section id="classMissionControl" class="ui-control-card" aria-label="学級別の通常演習"></section><section class="ui-control-card"><strong>モード別の利用可否</strong><small>生徒が利用できる演習モードを個別に設定します。期間付き課題にも適用されます。</small><button class="ui-secondary" id="restrictionModeSettings" type="button">モード別設定を開く</button></section></div><h3>① 授業セット（問題だけを指定）</h3><small>問題セットを公開しても、現在の解答時間・利用モードは変更されません。</small><div id="classSetTable" class="table-wrap"></div><h3>② 授業プリセット（問題＋演習条件をまとめて切り替え）</h3><div class="preset-explain stack"><strong id="activePresetLabel">現在適用中：手動設定</strong><small>プリセットは100件まで保存できますが、全生徒に適用できる条件は1つだけです。保存しただけでは公開されません。</small><small>作成：問題セットを公開（または自由演習）→ 解答時間・モード設定を保存 → 下の欄で名前を付けて保存。利用：一覧の「生徒に公開・適用」を押すと、現在の問題と演習条件を切り替えます。</small><small>全体・個別のプレイ禁止や SELECT MISSION の制限は変更しません。問題セットの内容は参照先の最新内容を使用します。</small><div class="row"><input id="presetName" maxlength="100" placeholder="新しいプリセット名"><button id="savePreset">現在の条件を保存（まだ公開しない）</button></div></div><div id="presetTable" class="table-wrap"></div></div>
 <div id="assignments" class="panel stack" hidden>
 <h3>授業用の問題セット</h3><p class="muted">授業で扱った問題を選んで保存。公開すると生徒のホームに表示されます。現在公開できるセットは全学級共通で1件です。名前を入力せず「公開する」を押すと、セット名が自動で付きます。公開方法は下の選択欄で指定します。</p>
 <div class="row"><label style="flex:1">保存済みセット<select id="assignmentSelect"><option value="">新規セット</option></select></label><button id="newAssignment">新規セット</button><button id="pauseAssignment">公開停止</button></div>
@@ -415,7 +415,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.6 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.7 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <div id="homeworkWait" class="wait-mask wait-full" hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div>
 <?!= core ?>
@@ -1289,6 +1289,33 @@ function renderMissionPlayControl(blocked){
   });
   const help=document.createElement('small');help.textContent='授業指定・自由演習をまとめて制限します。期間付き課題とモード別の設定は変わりません。';
   host.append(status,help,btn);
+  renderClassMissionControl();
+}
+function renderClassMissionControl(){
+  const host=$('classMissionControl');host.replaceChildren();
+  const heading=document.createElement('strong');heading.textContent='学級別：通常演習（SELECT MISSION）';
+  const help=document.createElement('small');help.textContent='通常演習の新規開始のみ。期間付き課題には影響しません。全学級の SELECT MISSION を再開しても、学級別の制限は残ります。';
+  host.append(heading,help);
+  const classes=state.admin?.classMissionControls||[];
+  if(!classes.length){const empty=document.createElement('small');empty.textContent='名簿の「学級」にクラスを登録してください。';host.append(empty);return;}
+  const list=document.createElement('div');list.className='mode-policy-grid';
+  for(const row of classes){
+    const btn=action(row.label+'：'+(row.blocked?'停止中 → 解除':'学級別制限なし → 停止'),async()=>{
+      if(pendingRestrictions.has('class-mission'))return;
+      pendingRestrictions.add('class-mission');btn.disabled=true;error('');
+      try{
+        const data=await call('setClassMissionRestriction',row.key,!row.blocked);
+        if(!state.admin)return;
+        state.admin.classMissionControls=data.classMissionControls;
+        state.admin.missionBlocked=!!data.missionBlocked;
+        renderMissionPlayControl(state.admin.missionBlocked);
+        notice(row.label+(row.blocked?'の学級別制限を解除しました。':'の通常演習を停止しました。'));
+      }catch(e){error(e);}finally{pendingRestrictions.delete('class-mission');btn.disabled=false;}
+    });
+    btn.type='button';if(row.blocked)btn.classList.add('danger');
+    list.append(btn);
+  }
+  host.append(list);
 }
 function restrictionControl(s){
   const cell=document.createElement('div');cell.className='row';
@@ -1329,7 +1356,7 @@ async function dashboard(shared){
   try{
     const data=await boundedRead(call('getDashboard',{days:Number($('days').value),className:$('classFilter').value,unit:$('unitFilter').value,assignmentId:$('assignmentFilter').value}),'集計に時間がかかっています。');
     if(state.screen!=='admin'||state.preview)return false;
-    if(state.admin){state.admin.allPlayBlocked=!!data.allPlayBlocked;state.admin.missionBlocked=!!data.missionBlocked;}renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderClassroom();
+    if(state.admin){state.admin.allPlayBlocked=!!data.allPlayBlocked;state.admin.missionBlocked=!!data.missionBlocked;state.admin.classMissionControls=data.classMissionControls;}renderGlobalPlayControl(!!data.allPlayBlocked);renderMissionPlayControl(!!data.missionBlocked);renderClassroom();
     options($('classFilter'),data.classes,'全学級');options($('unitFilter'),data.availableUnits,'全単元');const filter=$('assignmentFilter'),previous=filter.value;filter.replaceChildren(new Option('すべて',''),new Option('自由演習','__free__'));for(const a of data.assignments||[])filter.add(new Option(a.title,a.id));if(Array.from(filter.options).some(o=>o.value===previous))filter.value=previous;
     state.dashboardStudents=data.students;renderLogStudents();const sum=data.students.reduce((a,s)=>({n:a.n+s.attempted,first:a.first+s.first,active:a.active+(s.attempted>0?1:0),today:a.today+s.today}),{n:0,first:0,active:0,today:0});
     $('dashStats').replaceChildren(metric('演習した生徒',sum.active+' / '+data.students.length),metric('解答数',sum.n),metric('初回正答率',rate(sum.first,sum.n)),metric('本日の解答数',sum.today));
