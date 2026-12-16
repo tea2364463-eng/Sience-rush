@@ -232,6 +232,8 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 .ui-control-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(max-width:560px){.ui-control-grid{grid-template-columns:1fr}}
 #classPlayControl .class-play-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));gap:8px}
+#classPlayControl .class-play-item{display:grid;align-content:start;gap:5px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px}
+#classPlayControl .class-play-item span{font-size:.82rem}
 #classPlayControl .class-play-list button{width:100%;min-width:0;white-space:normal;align-self:stretch}
 #classroom .ui-control-card{min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:8px;border:1px solid #425e79;background:#102136;border-radius:10px;padding:12px;overflow-wrap:anywhere}
 .ui-control-card small{flex:1 0 auto}
@@ -418,7 +420,7 @@ body[data-screen=home],body[data-screen=admin],body[data-screen=result]{backgrou
 <div id="roster" data-admin-panel class="panel stack" hidden><h3>生徒名簿</h3><p class="muted">学校メールアドレスで記録と紐付けます。登録されていない生徒もメールアドレスで集計されます。プレイ制限は生徒単位で設定・解除できます。</p><form id="studentForm" class="stack"><div class="grid"><label>学校メールアドレス<input type="email" name="email" required></label><label>氏名<input name="name" required maxlength="100"></label><label>学級<input name="className" required maxlength="50" placeholder="2年1組"></label></div><button class="primary">登録・更新</button></form><div id="rosterTable" class="table-wrap"></div></div>
 <dialog id="previewDialog" style="max-width:min(500px,95vw);background:#101f31;color:#e8f1f8;border:1px solid #45627b;border-radius:12px"><div class="stack"><h3>生徒画面プレビュー</h3><label>対象生徒<select id="previewStudent"><option value="">標準の生徒</option></select></label><small>公開済みの設定を反映します。個人のログ・称号は変更しません。</small><div class="row"><button id="beginPreview" class="primary">確認する</button><button id="cancelPreview">閉じる</button></div></div></dialog>
 </section>
-<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.8 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
+<footer class="row between" style="margin-top:18px"><small>Sience Rush / v1.6.9 試作</small><div class="row"><span id="hwPending" role="status"></span><button id="hwRetry" type="button" hidden>課題の記録を再送</button><span id="sync" role="status"></span><button id="syncRetry" hidden>再送信</button></div></footer>
 </div>
 <div id="homeworkWait" class="wait-mask wait-full" hidden tabindex="-1"><div class="wait-card" role="status" aria-live="polite" aria-atomic="true"><span class="wait-spinner" aria-hidden="true"></span><div><strong data-wait-title></strong><small data-wait-detail></small></div></div></div>
 <?!= core ?>
@@ -1269,7 +1271,12 @@ function renderGlobalPlayControl(blocked){
       if(pendingRestrictions.has('__all__'))return;
       if(!blocked&&!confirm('全生徒のプレイを禁止しますか？ 解答済みの記録は保持されます。'))return;
       pendingRestrictions.add('__all__');btn.disabled=true;error('');
-      try{await call('setAllPlayRestriction',!blocked);await adminRefresh();notice(blocked?'全体の禁止を解除しました（学級別・個別の制限は維持されます）。':'全生徒のプレイを禁止しました。');}
+      try{
+        const saved=await call('setAllPlayRestriction',!blocked);
+        if(state.admin){state.admin.allPlayBlocked=!!saved.blocked;renderGlobalPlayControl(state.admin.allPlayBlocked);renderClassroom();}
+        await adminRefresh();
+        notice(blocked?'全体の禁止を解除しました（学級別・個別の制限は維持されます）。':'全生徒のプレイを禁止しました。');
+      }
       catch(e){error(e);}finally{pendingRestrictions.delete('__all__');btn.disabled=false;}
     });
     if(!blocked)btn.classList.add('danger');
@@ -1297,13 +1304,20 @@ function renderMissionPlayControl(blocked){
 function renderClassPlayControl(allBlocked=!!state.admin?.allPlayBlocked){
   const host=$('classPlayControl');host.replaceChildren();
   const heading=document.createElement('strong');heading.textContent='学級別：全モード';
-  const help=document.createElement('small');help.textContent=allBlocked?'全生徒の禁止が優先されます。ここで変更した学級別設定は、全体の禁止を解除した後も残ります。':'選んだ学級の通常演習・期間付き課題を、全モードで禁止・解除できます。';
+  const help=document.createElement('small');help.textContent=allBlocked?'全生徒の禁止が優先されます。全学級が禁止中です。下の学級別設定を変更しても、全体の禁止を解除するまでは利用できません。':'選んだ学級の通常演習・期間付き課題を、全モードで禁止・解除できます。';
   host.append(heading,help);
   const classes=state.admin?.classPlayControls||[];
   if(!classes.length){const empty=document.createElement('small');empty.textContent='名簿の「学級」にクラスを登録してください。';host.append(empty);return;}
   const list=document.createElement('div');list.className='class-play-list';
   for(const row of classes){
-    const btn=action(row.label+'：'+(row.blocked?'禁止を解除':'プレイを禁止'),async()=>{
+    const item=document.createElement('div');item.className='class-play-item';
+    const label=document.createElement('strong');label.textContent=row.label;
+    const status=document.createElement('span');status.className=allBlocked||row.blocked?'play-status-blocked':'play-status-ok';
+    status.textContent=allBlocked?'全体設定で禁止中':row.blocked?'学級別で禁止中':'学級別の禁止なし';
+    item.append(label,status);
+    if(allBlocked){const saved=document.createElement('span');saved.className='muted';saved.textContent='学級別設定：'+(row.blocked?'禁止':'制限なし');item.append(saved);}
+    const command=row.blocked?'学級別の禁止を解除':'学級別で禁止';
+    const btn=action(command,async()=>{
       if(pendingRestrictions.has('class-play'))return;
       if(!row.blocked&&!confirm(row.label+'の通常演習・期間付き課題を、全モードで禁止しますか？'))return;
       pendingRestrictions.add('class-play');btn.disabled=true;error('');
@@ -1315,8 +1329,8 @@ function renderClassPlayControl(allBlocked=!!state.admin?.allPlayBlocked){
         notice(row.label+(row.blocked?'の学級別制限を解除しました。全体・個別の設定は変わりません。':'の全モードを禁止しました。'));
       }catch(e){error(e);}finally{pendingRestrictions.delete('class-play');btn.disabled=false;}
     });
-    btn.type='button';btn.title=row.label+'：'+(row.blocked?'学級別で禁止中':'学級別の禁止なし');if(row.blocked)btn.classList.add('danger');
-    list.append(btn);
+    btn.type='button';btn.setAttribute('aria-label',row.label+'：'+command);
+    item.append(btn);list.append(item);
   }
   host.append(list);
 }
