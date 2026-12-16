@@ -208,14 +208,17 @@ function savePlayFlag_(db,key,blocked){
   const matches=rows.map((r,i)=>String(r[0]).trim().toLowerCase()===key?i:-1).filter(i=>i>=0);
   if(!matches.length)sheet.appendRow([cell_(key),blocked]);else for(const i of matches)sheet.getRange(i+2,2).setValue(blocked);
 }
-function setAllPlayRestriction(blocked){
+function setAllPlayRestriction(blocked,applyToEveryClass=false){
   const db=db_();identity_(db,true);
-  if(typeof blocked!=='boolean')throw Error('利用制限を確認してください。');
+  if(typeof blocked!=='boolean'||typeof applyToEveryClass!=='boolean')throw Error('利用制限を確認してください。');
   return withLock_(()=>{
-    const flags=playRestrictions_(db);
-    if((flags.get(ALL_PLAY_KEY)===true)!==blocked){
-      // Exceptions are for this round of whole-school restriction only.
-      for(const [key,active] of flags)if(active&&key.startsWith(CLASS_ALLOW_PREFIX)){savePlayFlag_(db,key,false);flags.set(key,false);}
+    const flags=playRestrictions_(db),wasBlocked=flags.get(ALL_PLAY_KEY)===true;
+    // The bulk class controls explicitly reset exemptions, even if the global flag is unchanged.
+    for(const [key,active] of flags){
+      if(!active)continue;
+      const resetException=key.startsWith(CLASS_ALLOW_PREFIX)&&(wasBlocked!==blocked||applyToEveryClass);
+      const resetClass=key.startsWith(CLASS_PLAY_PREFIX)&&applyToEveryClass&&!blocked;
+      if(resetException||resetClass){savePlayFlag_(db,key,false);flags.set(key,false);}
     }
     savePlayFlag_(db,ALL_PLAY_KEY,blocked);
     flags.set(ALL_PLAY_KEY,blocked);
