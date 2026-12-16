@@ -140,47 +140,54 @@ function playRestrictions_(db){
   return map;
 }
 // Keep the stored class keys so previous teacher choices are not lost.
-const ALL_PLAY_KEY='__all__', MISSION_PLAY_KEY='__select_mission__', CLASS_PLAY_PREFIX='__class_mission__:';
+const ALL_PLAY_KEY='__all__', MISSION_PLAY_KEY='__select_mission__', CLASS_PLAY_PREFIX='__class_mission__:', CLASS_ALLOW_PREFIX='__all_play_except__:';
 function classPlayKey_(className){
   const label=String(className||'').normalize('NFKC').trim().replace(/\s+/g,'').replace(/^(\d+)組$/,'$1');
   return label?CLASS_PLAY_PREFIX+encodeURIComponent(label.toLowerCase()).toLowerCase():'';
 }
-function classPlayBlocked_(db,email,restrictions,student){
-  if(!Array.from(restrictions).some(([key,blocked])=>blocked&&key.startsWith(CLASS_PLAY_PREFIX)))return false;
-  if(student===undefined)student=rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===email);
-  const key=classPlayKey_(student?.[2]);
-  return !!key&&restrictions.get(key)===true;
-}
+function classAllowKey_(classKey){return CLASS_ALLOW_PREFIX+classKey.slice(CLASS_PLAY_PREFIX.length);}
 function classPlayControls_(db,restrictions,roster){
-  const controls=new Map();
+  const controls=new Map(),allBlocked=restrictions.get(ALL_PLAY_KEY)===true;
   for(const row of (roster??rows_(db,'Students'))){
     if(!String(row[0]).trim())continue;
     const label=String(row[2]||'').trim(),key=classPlayKey_(label);
-    if(key&&!controls.has(key))controls.set(key,{key,label,blocked:restrictions.get(key)===true});
+    if(key&&!controls.has(key))controls.set(key,{key,label,blocked:restrictions.get(key)===true,excepted:allBlocked&&restrictions.get(classAllowKey_(key))===true,registered:true});
   }
-  for(const [key,blocked] of restrictions){
-    if(!blocked||!key.startsWith(CLASS_PLAY_PREFIX)||controls.has(key))continue;
+  for(const [stored,value] of restrictions){
+    if(!value)continue;
+    const allow=stored.startsWith(CLASS_ALLOW_PREFIX);
+    if(allow&&!allBlocked||!allow&&!stored.startsWith(CLASS_PLAY_PREFIX))continue;
+    const key=allow?CLASS_PLAY_PREFIX+stored.slice(CLASS_ALLOW_PREFIX.length):stored;
+    if(controls.has(key))continue;
     let label;try{label=decodeURIComponent(key.slice(CLASS_PLAY_PREFIX.length));}catch(_){continue;}
-    if(label)controls.set(key,{key,label:label+'（名簿外）',blocked:true});
+    if(label)controls.set(key,{key,label:label+'（名簿外）',blocked:restrictions.get(key)===true,excepted:allBlocked&&restrictions.get(classAllowKey_(key))===true,registered:false});
   }
   return [...controls.values()].sort((a,b)=>a.label.localeCompare(b.label,'ja',{numeric:true}));
 }
-function setClassPlayRestriction(key,blocked){
+function setClassPlayRestriction(key,blocked,duringGlobal=false){
   const db=db_();identity_(db,true);
-  if(typeof key!=='string'||!key.startsWith(CLASS_PLAY_PREFIX)||typeof blocked!=='boolean')throw Error('学級と利用制限を確認してください。');
+  if(typeof key!=='string'||!key.startsWith(CLASS_PLAY_PREFIX)||typeof blocked!=='boolean'||typeof duringGlobal!=='boolean')throw Error('学級と利用制限を確認してください。');
   return withLock_(()=>{
     identity_(db,true);
-    const roster=rows_(db,'Students'), flags=playRestrictions_(db);
-    if(!roster.some(r=>String(r[0]).trim()&&classPlayKey_(r[2])===key)&&!(flags.get(key)===true&&!blocked))throw Error('名簿の学級を選んでください。');
-    savePlayFlag_(db,key,blocked);
-    flags.set(key,blocked);
-    return {classPlayControls:classPlayControls_(db,flags,roster)};
+    const roster=rows_(db,'Students'),flags=playRestrictions_(db),allPlayBlocked=flags.get(ALL_PLAY_KEY)===true;
+    if(allPlayBlocked!==duringGlobal)throw Error('全体の禁止設定が変わりました。教員画面を再読み込みしてください。');
+    const stored=duringGlobal?classAllowKey_(key):key,value=duringGlobal?!blocked:blocked;
+    const registered=roster.some(r=>String(r[0]).trim()&&classPlayKey_(r[2])===key);
+    if(!registered&&!(flags.get(stored)===true&&!value))throw Error('名簿の学級を選んでください。');
+    savePlayFlag_(db,stored,value);
+    flags.set(stored,value);
+    return {allPlayBlocked,classPlayControls:classPlayControls_(db,flags,roster)};
   });
 }
 function playBlocked_(db,user,restrictions,student){
   if(user.teacher)return false;
   const flags=restrictions??playRestrictions_(db);
-  return flags.get(ALL_PLAY_KEY)===true||flags.get(user.email)===true||classPlayBlocked_(db,user.email,flags,student);
+  if(flags.get(user.email)===true)return true;
+  const allBlocked=flags.get(ALL_PLAY_KEY)===true, prefix=allBlocked?CLASS_ALLOW_PREFIX:CLASS_PLAY_PREFIX;
+  if(!Array.from(flags).some(([key,active])=>active&&key.startsWith(prefix)))return allBlocked;
+  if(student===undefined)student=rows_(db,'Students').find(r=>String(r[0]).trim().toLowerCase()===user.email);
+  const key=classPlayKey_(student?.[2]);
+  return allBlocked?(!key||flags.get(classAllowKey_(key))!==true):!!key&&flags.get(key)===true;
 }
 function ensurePlayRestrictionSheet_(db){
   const name='PlayRestrictions',width=HEADERS[name].length,s=db.getSheetByName(name)||db.insertSheet(name);
@@ -204,7 +211,16 @@ function savePlayFlag_(db,key,blocked){
 function setAllPlayRestriction(blocked){
   const db=db_();identity_(db,true);
   if(typeof blocked!=='boolean')throw Error('利用制限を確認してください。');
-  return withLock_(()=>{savePlayFlag_(db,ALL_PLAY_KEY,blocked);return {blocked};});
+  return withLock_(()=>{
+    const flags=playRestrictions_(db);
+    if((flags.get(ALL_PLAY_KEY)===true)!==blocked){
+      // Exceptions are for this round of whole-school restriction only.
+      for(const [key,active] of flags)if(active&&key.startsWith(CLASS_ALLOW_PREFIX)){savePlayFlag_(db,key,false);flags.set(key,false);}
+    }
+    savePlayFlag_(db,ALL_PLAY_KEY,blocked);
+    flags.set(ALL_PLAY_KEY,blocked);
+    return {blocked,classPlayControls:classPlayControls_(db,flags)};
+  });
 }
 function setMissionPlayRestriction(blocked){
   const db=db_();identity_(db,true);
